@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /auth
+Disallow: /favorite-artists
+Disallow: /history
+Disallow: /liked
+Disallow: /my-playlist
+Disallow: /notifications
+Disallow: /profile
+Disallow: /settings
+Disallow: /stats

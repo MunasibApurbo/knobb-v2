@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>KNOBB</title>
+    <meta
+      name="description"
+      content="KNOBB is a modern music app for playlists, discovery, shared listening, and direct-source archives."
+    />
+    <meta
+      name="keywords"
+      content="KNOBB, music app, music discovery, playlists, shared playlists, listening history, music streaming"
+    />
+    <meta name="robots" content="index, follow" />
+    <meta name="application-name" content="KNOBB" />
+    <meta name="author" content="KNOBB" />
+    <meta name="theme-color" content="#1d0834" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="msapplication-TileColor" content="#1d0834" />
+    <link rel="icon" type="image/png" sizes="256x256" href="/brand/logo-k-black-square-256.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/brand/logo-k-black-square-512.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    
+    <!-- Preload Critical Assets -->
+    <link rel="preload" href="/brand/logo-k-black-square-256.png" as="image" />
+    <script>
+      (() => {
+        if (window.location.pathname !== "/") return;
+        const redirectTarget = `/app${window.location.search}${window.location.hash}`;
+        window.location.replace(redirectTarget);
+      })();
+    </script>
+    <script>
+      (() => {
+        try {
+          const fontQueries = {
+            Outfit: "family=Outfit:wght@400;500;600;700;800",
+            Inter: "family=Inter:wght@400;500;600;700;800",
+            Poppins: "family=Poppins:wght@400;500;600;700;800",
+            Nunito: "family=Nunito:wght@400;500;600;700;800",
+            "Space Grotesk": "family=Space+Grotesk:wght@400;500;600;700",
+            Roboto: "family=Roboto:wght@400;500;700",
+            "JetBrains Mono": "family=JetBrains+Mono:wght@400;500;700",
+          };
+          const systemStack = 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+          const font = window.localStorage.getItem("app-font");
+          const fontQuery = font ? fontQueries[font] : null;
+
+          if (!font || font === "System Default" || !fontQuery) {
+            document.documentElement.style.setProperty("--font-sans", systemStack);
+            return;
+          }
+
+          document.documentElement.style.setProperty("--font-sans", `"${font}", sans-serif`);
+
+          const createLink = (id, rel, href, crossOrigin) => {
+            if (document.getElementById(id)) return;
+            const link = document.createElement("link");
+            link.id = id;
+            link.rel = rel;
+            link.href = href;
+            if (crossOrigin) link.crossOrigin = crossOrigin;
+            document.head.appendChild(link);
+          };
+
+          createLink("knobb-fonts-preconnect", "preconnect", "https://fonts.googleapis.com");
+          createLink("knobb-fonts-gstatic", "preconnect", "https://fonts.gstatic.com", "anonymous");
+          createLink("knobb-fonts-stylesheet", "stylesheet", `https://fonts.googleapis.com/css2?${fontQuery}&display=swap`);
+        } catch {}
+      })();
+    </script>
+    <script>
+      (() => {
+        let bootReady = false;
+        let bootTimeout = 0;
+
+        const fallbackId = "knobb-shell-fallback";
+        const detailId = "knobb-shell-fallback-detail";
+
+        const showFallback = (reason) => {
+          if (bootReady) return;
+
+          const fallback = document.getElementById(fallbackId);
+          const detail = document.getElementById(detailId);
+          if (detail && reason) {
+            detail.textContent = String(reason);
+          }
+          if (fallback) {
+            fallback.hidden = false;
+          }
+          document.documentElement.dataset.appShellState = "fallback";
+        };
+
+        const markBootReady = () => {
+          bootReady = true;
+          window.clearTimeout(bootTimeout);
+          const fallback = document.getElementById(fallbackId);
+          if (fallback) {
+            fallback.hidden = true;
+          }
+          document.documentElement.dataset.appShellState = "ready";
+        };
+
+        window.__KNOBB_MARK_BOOT_READY__ = markBootReady;
+        window.__KNOBB_REPORT_BOOT_FAILURE__ = (reason) => {
+          showFallback(reason || "Knobb could not finish loading.");
+        };
+
+        window.addEventListener("DOMContentLoaded", () => {
+          bootTimeout = window.setTimeout(() => {
+            showFallback("Knobb took too long to load. The published host may be temporarily unable to serve the latest app files.");
+          }, 8000);
+        });
+
+        window.addEventListener(
+          "error",
+          (event) => {
+            const target = event.target;
+            if (!(target instanceof HTMLScriptElement || target instanceof HTMLLinkElement)) {
+              return;
+            }
+
+            const assetUrl = target instanceof HTMLScriptElement ? target.src : target.href;
+            if (!assetUrl) {
+              showFallback("A required app file failed to load.");
+              return;
+            }
+
+            try {
+              const assetPath = new URL(assetUrl, window.location.href).pathname;
+              showFallback(`A required app file failed to load: ${assetPath}`);
+            } catch {
+              showFallback("A required app file failed to load.");
+            }
+          },
+          true,
+        );
+      })();
+    </script>
+
+    <meta property="og:title" content="KNOBB" />
+    <meta
+      property="og:description"
+      content="KNOBB is a modern music app for playlists, discovery, shared listening, and direct-source archives."
+    />
+    <meta property="og:site_name" content="KNOBB" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/brand/knobb-share.png" />
+    <meta
+      property="og:image:alt"
+      content="KNOBB share card with a silver K mark and layered KNOBB wordmark in silver, yellow, and purple on black."
+    />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="KNOBB" />
+    <meta
+      name="twitter:description"
+      content="KNOBB is a modern music app for playlists, discovery, shared listening, and direct-source archives."
+    />
+    <meta name="twitter:image" content="/brand/knobb-share.png" />
+    <meta
+      name="twitter:image:alt"
+      content="KNOBB share card with a silver K mark and layered KNOBB wordmark in silver, yellow, and purple on black."
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: #000;
+        color: rgba(255, 255, 255, 0.96);
+        font-family: var(--font-sans, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+      }
+
+      #root {
+        min-height: 100vh;
+      }
+
+      [data-app-shell-state="fallback"] #root {
+        display: none;
+      }
+
+      .shell-fallback {
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+
+      .shell-fallback[hidden] {
+        display: none;
+      }
+
+      .shell-fallback-card {
+        width: min(100%, 520px);
+        padding: 28px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(12, 12, 12, 0.96);
+        box-shadow: 0 24px 80px rgba(0, 0, 0, 0.4);
+      }
+
+      .shell-fallback-eyebrow {
+        margin: 0 0 12px;
+        letter-spacing: 0.18em;
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        color: rgba(255, 214, 102, 0.88);
+      }
+
+      .shell-fallback h1 {
+        margin: 0;
+        font-size: clamp(2rem, 4vw, 3rem);
+        line-height: 0.95;
+      }
+
+      .shell-fallback p {
+        margin: 14px 0 0;
+        line-height: 1.6;
+        color: rgba(255, 255, 255, 0.76);
+      }
+
+      .shell-fallback-actions {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-top: 22px;
+      }
+
+      .shell-fallback-button {
+        appearance: none;
+        border: 0;
+        cursor: pointer;
+        padding: 12px 16px;
+        font: inherit;
+        color: #050505;
+        background: #ffd666;
+      }
+
+      .shell-fallback-button-secondary {
+        color: rgba(255, 255, 255, 0.92);
+        background: rgba(255, 255, 255, 0.08);
+      }
+    </style>
+  </head>
+
+  <body>
+    <div id="root"></div>
+    <section id="knobb-shell-fallback" class="shell-fallback" hidden>
+      <div class="shell-fallback-card">
+        <p class="shell-fallback-eyebrow">Knobb Status</p>
+        <h1>Knobb is temporarily unavailable.</h1>
+        <p>
+          The page loaded, but a required app file could not be delivered by the published host.
+        </p>
+        <p id="knobb-shell-fallback-detail">
+          Try reloading in a moment while the deployment host recovers.
+        </p>
+        <div class="shell-fallback-actions">
+          <button class="shell-fallback-button" type="button" onclick="window.location.reload()">
+            Reload
+          </button>
+          <button class="shell-fallback-button shell-fallback-button-secondary" type="button" onclick="window.location.href='/'">
+            Back Home
+          </button>
+        </div>
+      </div>
+    </section>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

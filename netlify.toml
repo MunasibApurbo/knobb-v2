@@ -1,0 +1,65 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[functions]
+  node_bundler = "esbuild"
+
+[functions."youtube-music-proxy"]
+  included_files = ["node_modules/@bufbuild/protobuf/dist/cjs/**", "bin/yt-dlp_linux", "netlify/cookies/ytmusic-cookies.txt"]
+
+[[redirects]]
+  from = "/"
+  to = "/app"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/api/unreleased"
+  to = "/.netlify/functions/unreleased-proxy"
+  status = 200
+
+[[redirects]]
+  from = "/api/tidal-browse"
+  to = "/.netlify/functions/tidal-browse-proxy"
+  status = 200
+
+[[redirects]]
+  from = "/api/tidal-search"
+  to = "/.netlify/functions/tidal-search-proxy"
+  status = 200
+
+[[redirects]]
+  from = "/api/music-core"
+  to = "/.netlify/functions/music-core-proxy"
+  status = 200
+
+[[redirects]]
+  from = "/api/youtube-music"
+  to = "/.netlify/functions/youtube-music-proxy"
+  status = 200
+
+[[redirects]]
+  from = "/api/audio-proxy"
+  to = "/.netlify/functions/audio-proxy"
+  status = 200
+
+[[redirects]]
+  from = "/api/image-proxy"
+  to = "/.netlify/functions/image-proxy"
+  status = 200
+
+[[redirects]]
+  from = "/embed/track/:trackId"
+  to = "/.netlify/functions/embed-track?trackId=:trackId"
+  status = 200
+
+[[redirects]]
+  from = "/track/:trackId"
+  to = "/.netlify/functions/track-share?trackId=:trackId"
+  status = 200
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
