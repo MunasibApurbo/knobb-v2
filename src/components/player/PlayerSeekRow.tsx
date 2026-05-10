@@ -202,8 +202,8 @@ export function PlayerSeekRow({
     )
   ), [displayedCurrentTime, isPlaying, materialTrackWidth, progressRatio]);
   const seekSurfaceClassName = useMaterialVariant
-    ? "relative h-full cursor-pointer overflow-visible rounded-[999px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--player-waveform)/0.7)] focus-visible:ring-offset-2 focus-visible:ring-offset-black/40"
-    : `relative h-full cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--player-waveform)/0.7)] focus-visible:ring-offset-2 focus-visible:ring-offset-black/40 ${useCapsuleVariant ? "rounded-full" : "rounded-[2px]"}`;
+    ? "relative h-full cursor-pointer overflow-visible rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--player-waveform)/0.7)] focus-visible:ring-offset-2 focus-visible:ring-offset-black/40"
+    : `relative h-full cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--player-waveform)/0.7)] focus-visible:ring-offset-2 focus-visible:ring-offset-black/40 ${useCapsuleVariant ? "rounded-full" : "rounded-[var(--micro-radius)]"}`;
 
   return (
     <div
@@ -281,7 +281,7 @@ export function PlayerSeekRow({
                   className="bottom-player-material-active-path"
                   d={materialActivePath}
                   fill="none"
-                  stroke="hsl(var(--player-waveform) / 0.98)"
+                  stroke="hsl(var(--player-waveform) / 0.96)"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   strokeWidth="3"
@@ -321,6 +321,7 @@ export function PlayerSeekRow({
                 currentTime={displayedCurrentTime}
                 duration={duration}
                 isPlaying={isPlaying}
+                playbackSpeed={playbackSpeed}
                 trackId={currentTrackId}
               />
             </Suspense>

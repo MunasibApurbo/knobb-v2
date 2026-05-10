@@ -193,6 +193,7 @@ vi.mock("@/lib/ui/motion", () => ({
 }));
 
 vi.mock("@/lib/utils/utils", () => ({
+  cn: (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(" "),
   formatDuration: (value: number) => `${value}s`,
 }));
 
@@ -324,7 +325,7 @@ describe("BottomPlayer", () => {
   it("sizes the player body from its content instead of stretching the seek row", () => {
     const { container } = render(<BottomPlayer />);
 
-    const body = container.querySelector(".bottom-player-shell > .relative.z-10");
+    const body = screen.getByTestId("bottom-player-body");
     expect(body).toHaveClass("flex", "flex-col");
     expect(body).not.toHaveClass("h-full");
 

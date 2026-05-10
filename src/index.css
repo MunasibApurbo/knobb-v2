@@ -1966,12 +1966,12 @@ html.lenis .content-visibility-list {
 
   .menu-sweep-hover {
     --menu-sweep-hover-foreground: hsl(0 0% 0%);
-    --volume-active-color: hsl(var(--player-waveform));
+    --volume-active-color: hsl(var(--player-waveform) / 0.96);
     --volume-inactive-color: hsl(var(--muted-foreground) / 0.3);
     background-image: linear-gradient(
       to right,
-      hsl(var(--player-waveform)) 0%,
-      hsl(var(--player-waveform)) 100%
+      hsl(var(--player-waveform) / 0.96) 0%,
+      hsl(var(--player-waveform) / 0.96) 100%
     );
     background-repeat: no-repeat;
     background-size: 0% 100%;
@@ -1996,8 +1996,8 @@ html.lenis .content-visibility-list {
     border-radius: inherit;
     background-image: linear-gradient(
       to right,
-      hsl(var(--player-waveform)) 0%,
-      hsl(var(--player-waveform)) 100%
+      hsl(var(--player-waveform) / 0.96) 0%,
+      hsl(var(--player-waveform) / 0.96) 100%
     );
     background-repeat: no-repeat;
     background-size: var(--icon-swipe-fill) 100%;
@@ -2035,8 +2035,8 @@ html.lenis .content-visibility-list {
     border-radius: inherit;
     background-image: linear-gradient(
       to right,
-      hsl(var(--player-waveform) / 0.98) 0%,
-      hsl(var(--player-waveform) / 0.98) 100%
+      hsl(var(--player-waveform) / 0.96) 0%,
+      hsl(var(--player-waveform) / 0.96) 100%
     );
     background-repeat: no-repeat;
     background-size: var(--menu-sweep-row-fill-size) 100%;
@@ -2675,7 +2675,7 @@ html.lenis .content-visibility-list {
   }
 
   .seekbar-tone-active {
-    background: hsl(var(--player-waveform) / 0.72) !important;
+    background: hsl(var(--player-waveform) / 0.96) !important;
     color: hsl(0 0% 0%) !important;
   }
 
@@ -3238,8 +3238,8 @@ html.lenis .content-visibility-list {
     background-image:
       linear-gradient(
         90deg,
-        hsl(var(--player-waveform) / 0.98) 0%,
-        hsl(var(--dynamic-accent) / 0.9) 100%
+        hsl(var(--player-waveform) / 0.96) 0%,
+        hsl(var(--player-waveform) / 0.96) 100%
       ),
       linear-gradient(180deg, hsl(0 0% 100% / 0.03), transparent);
     background-repeat: no-repeat, no-repeat;

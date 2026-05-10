@@ -5,7 +5,9 @@ type ToastMethod = "error" | "info" | "success" | "warning";
 function showToast(method: ToastMethod, message: string) {
   if (typeof window === "undefined") return;
 
-  toast[method](message);
+  toast[method](message, {
+    id: `${method}:${message}`,
+  });
 }
 
 export function showErrorToast(message: string) {

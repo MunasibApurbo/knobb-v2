@@ -24,6 +24,30 @@ const FONT_FAMILY_TO_QUERY: Record<string, string> = {
   Quicksand: "family=Quicksand:wght@400;500;600;700",
   Syne: "family=Syne:wght@400;500;600;700;800",
   Lexend: "family=Lexend:wght@400;500;600;700;800",
+  "Open Sans": "family=Open+Sans:wght@400;500;600;700;800",
+  Ubuntu: "family=Ubuntu:wght@400;500;700",
+  "Source Sans 3": "family=Source+Sans+3:wght@400;500;600;700;800;900",
+  Kanit: "family=Kanit:wght@400;500;600;700;800",
+  Lora: "family=Lora:wght@400;500;600;700",
+  "IBM Plex Sans": "family=IBM+Plex+Sans:wght@400;500;600;700",
+  Karla: "family=Karla:wght@400;500;600;700;800",
+  "Josefin Sans": "family=Josefin+Sans:wght@400;500;600;700",
+  Archivo: "family=Archivo:wght@400;500;600;700;800",
+  Comfortaa: "family=Comfortaa:wght@400;500;600;700",
+  Unbounded: "family=Unbounded:wght@400;500;600;700;800;900",
+  Sora: "family=Sora:wght@400;500;600;700;800",
+  Rubik: "family=Rubik:wght@400;500;600;700;800;900",
+  Cabin: "family=Cabin:wght@400;500;600;700",
+  Dosis: "family=Dosis:wght@400;500;600;700;800",
+  "Public Sans": "family=Public+Sans:wght@400;500;600;700;800",
+  "Be Vietnam Pro": "family=Be+Vietnam+Pro:wght@400;500;600;700;800;900",
+  Urbanist: "family=Urbanist:wght@400;500;600;700;800;900",
+  Afacad: "family=Afacad:wght@400;500;600;700",
+  "Instrument Sans": "family=Instrument+Sans:wght@400;500;600;700",
+  "Host Grotesk": "family=Host+Grotesk:wght@400;500;600;700;800",
+  Onest: "family=Onest:wght@400;500;600;700;800",
+  "Schibsted Grotesk": "family=Schibsted+Grotesk:wght@400;500;600;700;800",
+  Figtree: "family=Figtree:wght@400;500;600;700;800;900",
 };
 
 function getGoogleFontHref(font: string) {
@@ -70,5 +94,3 @@ export function ensureGoogleFontLoaded(font: string) {
   link.href = href;
   document.head.appendChild(link);
 }
-
-

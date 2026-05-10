@@ -80,7 +80,7 @@ export const ArtistCard = memo(function ArtistCard({
     }
 
     if (typeof id !== "number" || source !== "tidal") {
-      toast.error("Saving favorite artists is currently available for TIDAL artists only");
+      toast.error("Saving favorite artists is currently available for catalog artists only");
       return;
     }
 

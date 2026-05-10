@@ -193,7 +193,7 @@ function useSavedAlbumsState() {
       }
 
       if (typeof albumId !== "number") {
-        toast.error("Saving albums is currently available for TIDAL albums only");
+        toast.error("Saving albums is currently available for Qobuz catalog albums only");
         return false;
       }
 

@@ -21,7 +21,7 @@ const DEFAULT_HEADERS = {
 };
 
 const ALLOWED_ORIGINS = new Set(API_INSTANCE_POOL.map((url) => new URL(url).origin));
-const ALLOWED_PATH_PATTERN = /^\/(?:(?:track|video|info|recommendations|album|playlist|artist|search|cover|lyrics|mix|similar)\/?|api\/(?:get-music|download-music))$/;
+const ALLOWED_PATH_PATTERN = /^\/(?:(?:track|video|info|recommendations|album|playlist|artist|search|cover|lyrics|mix|similar)\/?|api\/(?:get-music|get-album|download-music))$/;
 
 function isAllowedMusicCoreTarget(target) {
   if (!(target instanceof URL)) return false;

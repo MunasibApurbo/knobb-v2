@@ -1,10 +1,17 @@
 import { useState, useCallback, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { filterAudioTracks, searchTracks, tidalTrackToAppTrack } from "@/lib/api/musicApi";
+import {
+  filterAudioTracks,
+  getTidalImageUrl,
+  searchAlbums,
+  searchArtists,
+  searchTracks,
+  tidalTrackToAppTrack,
+} from "@/lib/api/musicApi";
 import { Track } from "@/types/music";
 import { Layers3, Music2, Radio, UserRound, Video } from "@/lib/icons/lucide-wrapper";
 import { AnimatePresence, motion } from "framer-motion";
-import { TrackCard } from "@/components/home/HomeMediaCards";
+import { ArtistCardWrapper, HomeAlbumCard, TrackCard } from "@/components/home/HomeMediaCards";
 import {
   MediaCardShell,
   MEDIA_CARD_BODY_CLASS,
@@ -13,6 +20,7 @@ import {
 } from "@/components/media-card";
 import { PageTransition } from "@/components/layout/PageTransition";
 import { useLikedSongs } from "@/contexts/LikedSongsContext";
+import { useSavedAlbums } from "@/hooks/library/useSavedAlbums";
 import { useMotionPreferences } from "@/hooks/ui/useMotionPreferences";
 import {
   getContentSwapVariants,
@@ -22,8 +30,9 @@ import {
 import { type BrowseGenreDefinition } from "@/lib/api/browseGenres";
 import { PANEL_SURFACE_CLASS } from "@/components/ui/surfaceStyles";
 import { cn } from "@/lib/utils/utils";
-import { fetchTidalGenreDetail, findBrowseGenreByToken } from "@/lib/api/tidalGenresApi";
+import { findBrowseGenreByToken } from "@/lib/api/tidalGenresApi";
 import { useTidalGenres } from "@/hooks/data/useTidalGenres";
+import type { HomeAlbum, HomeArtist } from "@/hooks/data/useHomeFeeds";
 
 function buildGenreCapabilityItems(genre: BrowseGenreDefinition | null) {
   if (!genre) return [];
@@ -42,7 +51,10 @@ export default function GenrePage() {
   const [selectedGenre, setSelectedGenre] = useState<string | null>(null);
   const [selectedGenreMeta, setSelectedGenreMeta] = useState<BrowseGenreDefinition | null>(null);
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [albums, setAlbums] = useState<HomeAlbum[]>([]);
+  const [artists, setArtists] = useState<HomeArtist[]>([]);
   const { isLiked, toggleLike } = useLikedSongs();
+  const { isSaved: isAlbumSaved, toggleSavedAlbum } = useSavedAlbums();
   const { motionEnabled, websiteMode } = useMotionPreferences();
   const { genres, usingLiveGenres } = useTidalGenres();
   const genresById = useMemo(
@@ -66,8 +78,34 @@ export default function GenrePage() {
     setSelectedGenre(genre.id);
     setSelectedGenreMeta(genre);
     try {
-      const results = await searchTracks(genre.query, 20);
-      setTracks(filterAudioTracks(results.map(t => tidalTrackToAppTrack(t))));
+      const [trackResults, albumResults, artistResults] = await Promise.all([
+        searchTracks(genre.query, 20),
+        searchAlbums(genre.query, 12),
+        searchArtists(genre.query, 12),
+      ]);
+
+      setTracks(filterAudioTracks(trackResults.map((track) => tidalTrackToAppTrack(track))));
+      setAlbums(
+        albumResults
+          .map((album) => ({
+            id: album.id,
+            title: album.title,
+            artist: album.artist?.name || album.artists?.[0]?.name || "Various Artists",
+            artistId: album.artist?.id || album.artists?.[0]?.id,
+            coverUrl: getTidalImageUrl(album.cover, "750x750"),
+            releaseDate: album.releaseDate,
+            source: "tidal" as const,
+          }))
+          .filter((album) => album.coverUrl !== "/placeholder.svg"),
+      );
+      setArtists(
+        artistResults.map((artist) => ({
+          id: artist.id,
+          name: artist.name,
+          imageUrl: artist.picture ? getTidalImageUrl(artist.picture, "750x750") : "/placeholder.svg",
+          source: "tidal" as const,
+        })),
+      );
     } catch (e) {
       console.error("Failed to load genre:", e);
     }
@@ -101,29 +139,7 @@ export default function GenrePage() {
   );
 
   useEffect(() => {
-    const genre = selectedGenreDefinition;
-    if (!genre?.apiPath) {
-      setSelectedGenreMeta(genre ?? null);
-      return;
-    }
-
-    let cancelled = false;
-
-    void fetchTidalGenreDetail(genre.apiPath)
-      .then((detail) => {
-        if (!cancelled) {
-          setSelectedGenreMeta(detail);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setSelectedGenreMeta(genre);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    setSelectedGenreMeta(selectedGenreDefinition ?? null);
   }, [selectedGenreDefinition]);
 
   return (
@@ -134,7 +150,7 @@ export default function GenrePage() {
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Browse</p>
             <h1 className="text-[2rem] font-black tracking-tight text-white md:text-5xl">Browse All</h1>
             <p className="max-w-2xl text-sm text-white/66 md:text-base">
-              Explore genres with the same motion language and card behavior used across the rest of KNOBB. The list now syncs with the official TIDAL genre API whenever it is available.
+              Explore TIDAL-powered genres with the same motion language and card behavior used across the rest of KNOBB.
             </p>
           </div>
         </section>
@@ -179,7 +195,7 @@ export default function GenrePage() {
                   <div className="absolute inset-0 -z-10 bg-black/16" aria-hidden="true" />
                   <p className={`${MEDIA_CARD_TITLE_CLASS} truncate font-medium`}>{genre.label}</p>
                   <p className={`${MEDIA_CARD_META_CLASS} truncate`}>
-                    {genre.source === "tidal-api" ? "Live TIDAL API" : "Genre"}
+                    {genre.source === "tidal-api" ? "Curated Genre" : "Genre"}
                   </p>
                 </div>
               </MediaCardShell>
@@ -193,7 +209,7 @@ export default function GenrePage() {
               <h2 className="text-xl font-bold text-foreground">{selectedGenreDefinition?.label ?? "Pick a genre"}</h2>
               <p className="text-sm text-white/58">
                 {selectedGenreDefinition
-                  ? `${tracks.length} tracks ready to explore${usingLiveGenres ? " from a live TIDAL genre catalog" : ""}`
+                  ? `${albums.length} albums, ${artists.length} artists and ${tracks.length} tracks ready to explore${usingLiveGenres ? " from a live catalog" : ""}`
                   : "Choose a genre above to load its latest browse results."}
               </p>
             </div>
@@ -225,25 +241,85 @@ export default function GenrePage() {
                 exit="exit"
                 className="px-4 pb-4 md:px-6 md:pb-6"
               >
-                <motion.div
-                  variants={genreGridVariants}
-                  initial="hidden"
-                  animate="show"
-                  className="media-card-grid hover-desaturate-grid gap-0 border-l border-t border-white/10"
-                >
-                  {tracks.map((track, index) => (
-                    <TrackCard
-                      key={track.id}
-                      track={track}
-                      tracks={tracks}
-                      liked={isLiked(track.id)}
-                      onToggleLike={() => {
-                        void toggleLike(track);
-                      }}
-                      isPriority={index < 6}
-                    />
-                  ))}
-                </motion.div>
+                <div className="space-y-6">
+                  {albums.length > 0 ? (
+                    <div className="space-y-3">
+                      <h3 className="text-lg font-semibold text-white">Albums</h3>
+                      <motion.div
+                        variants={genreGridVariants}
+                        initial="hidden"
+                        animate="show"
+                        className="media-card-grid hover-desaturate-grid gap-0 border-l border-t border-white/10"
+                      >
+                        {albums.map((album, index) => (
+                          <HomeAlbumCard
+                            key={`${album.id}`}
+                            album={album}
+                            saved={isAlbumSaved(album.id)}
+                            onToggleSave={() => {
+                              void toggleSavedAlbum({
+                                albumId: album.id,
+                                albumTitle: album.title,
+                                albumArtist: album.artist,
+                                albumCoverUrl: album.coverUrl,
+                                albumYear: album.releaseDate ? new Date(album.releaseDate).getFullYear() : null,
+                              });
+                            }}
+                            isPriority={index < 4}
+                            lightweight
+                          />
+                        ))}
+                      </motion.div>
+                    </div>
+                  ) : null}
+
+                  {artists.length > 0 ? (
+                    <div className="space-y-3">
+                      <h3 className="text-lg font-semibold text-white">Artists</h3>
+                      <motion.div
+                        variants={genreGridVariants}
+                        initial="hidden"
+                        animate="show"
+                        className="media-card-grid hover-desaturate-grid gap-0 border-l border-t border-white/10"
+                      >
+                        {artists.map((artist, index) => (
+                          <ArtistCardWrapper
+                            key={`${artist.id}`}
+                            artist={artist}
+                            isPriority={index < 4}
+                            lightweight
+                          />
+                        ))}
+                      </motion.div>
+                    </div>
+                  ) : null}
+
+                  {tracks.length > 0 ? (
+                    <div className="space-y-3">
+                      <h3 className="text-lg font-semibold text-white">Tracks</h3>
+                      <motion.div
+                        variants={genreGridVariants}
+                        initial="hidden"
+                        animate="show"
+                        className="media-card-grid hover-desaturate-grid gap-0 border-l border-t border-white/10"
+                      >
+                        {tracks.map((track, index) => (
+                          <TrackCard
+                            key={track.id}
+                            track={track}
+                            tracks={tracks}
+                            liked={isLiked(track.id)}
+                            onToggleLike={() => {
+                              void toggleLike(track);
+                            }}
+                            isPriority={index < 6}
+                            lightweight
+                          />
+                        ))}
+                      </motion.div>
+                    </div>
+                  ) : null}
+                </div>
               </motion.div>
             ) : (
               <motion.div

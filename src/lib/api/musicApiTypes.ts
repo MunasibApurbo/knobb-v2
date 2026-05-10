@@ -1,5 +1,7 @@
 export interface TidalTrack {
   id: number;
+  source?: "tidal" | "hifi" | "youtube-music";
+  sourceId?: string;
   title: string;
   duration: number;
   mixes?: Record<string, string | number | null> | null;
@@ -11,6 +13,8 @@ export interface TidalTrack {
     cover: string;
     vibrantColor: string | null;
     releaseDate?: string;
+    numberOfTracks?: number;
+    type?: string;
   };
   version: string | null;
   popularity: number;

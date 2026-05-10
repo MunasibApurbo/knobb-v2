@@ -18,6 +18,29 @@ type CanvasMetrics = {
 };
 
 const DEFAULT_WAVEFORM_COLOR = "0 0% 60%";
+const MIN_PLAYING_BAR_HEIGHT_RATIO = 0.22;
+
+function normalizePlayingBarHeight(
+  baseHeight: number,
+  frequencyInfluence: number,
+  timeSeconds: number,
+  index: number,
+) {
+  const safeBaseHeight = Math.min(Math.max(baseHeight, 0), 1);
+  const safeFrequencyInfluence = Math.min(Math.max(frequencyInfluence, 0), 1);
+  const fastPulse = (Math.sin(timeSeconds * 6.4 + index * 0.58) + 1) / 2;
+  const slowPulse = (Math.sin(timeSeconds * 2.1 + index * 0.17) + 1) / 2;
+  const pulse = fastPulse * 0.72 + slowPulse * 0.28;
+  const floor = Math.max(safeBaseHeight * 0.74, MIN_PLAYING_BAR_HEIGHT_RATIO);
+  const pulseLift = pulse * (0.14 + safeBaseHeight * 0.24);
+  const audioLift = safeFrequencyInfluence * (0.22 + safeBaseHeight * 0.22);
+  const animatedHeight = floor + pulseLift + audioLift;
+
+  return Math.min(
+    Math.max(animatedHeight, floor),
+    1.12,
+  );
+}
 
 export function WaveformVisualizer({
   className = "",
@@ -115,6 +138,7 @@ export function WaveformVisualizer({
     const accentHsl = waveformColorRef.current;
     const playbackDuration = engine.duration || durationRef.current;
     const now = typeof performance === "undefined" ? 0 : performance.now();
+    const animationTimeSeconds = now / 1000;
     const elapsedSeconds = isPlayingRef.current
       ? Math.max(0, (now - progressSyncTimestampRef.current) / 1000)
       : 0;
@@ -137,13 +161,13 @@ export function WaveformVisualizer({
         if (freqData.length > 0) {
           const freqIdx = Math.floor((i / barCount) * freqData.length * 0.5);
           const freqInfluence = (freqData[freqIdx] || 0) / 255;
-          barHeight = bars[i] * 0.5 + freqInfluence * 0.5;
+          barHeight = normalizePlayingBarHeight(bars[i], freqInfluence, animationTimeSeconds, i);
         } else {
           // Subtle procedural fallback for bypassed sources (YouTube)
           // This keeps the 'old' style but ensures it's actually animating
-          const time = now * 0.002;
-          const pulse = Math.sin(time + i * 0.1) * 0.15 + Math.sin(time * 0.7 + i * 0.05) * 0.1;
-          barHeight = bars[i] * (0.9 + pulse);
+          const pulse = Math.sin(animationTimeSeconds * 3.7 + i * 0.1) * 0.15
+            + Math.sin(animationTimeSeconds * 1.6 + i * 0.05) * 0.1;
+          barHeight = normalizePlayingBarHeight(bars[i] * (0.96 + pulse), 0, animationTimeSeconds, i);
         }
       }
 

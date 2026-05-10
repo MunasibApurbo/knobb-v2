@@ -3,11 +3,13 @@ import { FavoriteArtist } from "@/contexts/FavoriteArtistsContext";
 import { PlayHistoryEntry } from "@/hooks/library/usePlayHistory";
 import { fetchEditorsPicks, getSeedEditorsPicks } from "@/lib/api/editorsPicks";
 import { createNewReleaseNotification } from "@/lib/utils/notifications";
-import { fetchTidalHotNewSections, type TidalBrowseSection } from "@/lib/api/tidalBrowseApi";
 import {
   getArtistAlbums,
   getArtistPopularTracks,
   getRecommendations,
+  searchAlbums,
+  searchArtists,
+  searchTracks,
   getSimilarAlbums,
   getSimilarArtists,
   getTidalImageUrl,
@@ -71,11 +73,17 @@ const sanitizeHomeFeedSnapshot = (snapshot: HomeFeedSnapshot): HomeFeedSnapshot 
   recentTracks: sanitizeTrackRecords(snapshot.recentTracks),
 });
 
-const HOME_FEEDS_CACHE_VERSION = 3;
+const HOME_FEEDS_CACHE_VERSION = 4;
 const HOME_FEEDS_CACHE_TTL_MS = 1000 * 60 * 30;
 const HOME_FEEDS_STORAGE_PREFIX = "knobb-home-feeds";
 const homeFeedSnapshotMemory = new Map<string, HomeFeedSnapshot>();
 const preloadedHomeFeedArtwork = new Set<string>();
+const HOME_DISCOVERY_QUERIES = [
+  "new releases 2026",
+  "pop hits 2026",
+  "indie alternative essentials",
+  "global music hits",
+] as const;
 
 const getTrackHistoryKey = (track: Track) => {
   return buildTrackKey(track);
@@ -140,6 +148,23 @@ const getArtistImageUrl = (artist: Pick<TidalArtist, "picture">): string =>
 
 const getAlbumCoverUrl = (album: TidalAlbum): string =>
   album.cover ? getTidalImageUrl(album.cover, "750x750") : "/placeholder.svg";
+
+const mapHomeAlbum = (album: TidalAlbum): HomeAlbum => ({
+  id: album.id,
+  title: album.title,
+  artist: getPrimaryArtistName(album),
+  artistId: album.artist?.id || album.artists?.[0]?.id,
+  coverUrl: getAlbumCoverUrl(album),
+  releaseDate: album.releaseDate,
+  source: "tidal",
+});
+
+const mapHomeArtist = (artist: TidalArtist): HomeArtist => ({
+  id: artist.id,
+  name: artist.name,
+  imageUrl: getArtistImageUrl(artist),
+  source: "tidal",
+});
 
 const EMPTY_SECONDARY_RECOMMENDATIONS: SecondaryHomeRecommendations = {
   recommendedAlbums: [],
@@ -216,73 +241,6 @@ const buildFallbackArtistsFromAlbums = (albums: HomeAlbum[]): HomeArtist[] => {
 
   return artists;
 };
-
-function buildLiveFallbackContentFromBrowseSections(sections: TidalBrowseSection[]) {
-  const albumSections = sections.filter(
-    (section): section is Extract<TidalBrowseSection, { type: "albums" }> =>
-      section.type === "albums" && Array.isArray(section.items) && section.items.length > 0,
-  );
-  const artistSections = sections.filter(
-    (section): section is Extract<TidalBrowseSection, { type: "artists" }> =>
-      section.type === "artists" && Array.isArray(section.items) && section.items.length > 0,
-  );
-  const trackSections = sections
-    .filter(
-      (section): section is Extract<TidalBrowseSection, { type: "tracks" }> =>
-        section.type === "tracks" && Array.isArray(section.items) && section.items.length > 0,
-    )
-    .map((section) => ({
-      ...section,
-      items: filterPlayableTracks(section.items.filter((track) => track.isVideo !== true)),
-    }))
-    .filter((section) => section.items.length > 0);
-
-  const releaseSection = albumSections.find((section) => /new|arrival|release/i.test(section.title)) || albumSections[0] || null;
-  const recommendedAlbumSection = albumSections.find((section) => section.id !== releaseSection?.id) || albumSections[1] || releaseSection;
-  const recommendedArtistSection = artistSections[0] || null;
-  const recommendedTrackSection =
-    trackSections.find((section) => /new tracks|hits|trending|popular/i.test(section.title.toLowerCase())) || trackSections[0] || null;
-
-  const newReleases = dedupeById(
-    (releaseSection?.items || []).map((album) => ({
-      ...album,
-      source: "tidal" as const,
-    })),
-  ).slice(0, 20);
-  const recommendedAlbums = dedupeById(
-    (recommendedAlbumSection?.items || []).map((album) => ({
-      ...album,
-      source: "tidal" as const,
-    })),
-  ).slice(0, 20);
-  const recommendedArtists = dedupeById(
-    (recommendedArtistSection?.items || []).map((artist) => ({
-      ...artist,
-      source: "tidal" as const,
-    })),
-  ).slice(0, 20);
-  const recommendedTracks = dedupeById(recommendedTrackSection?.items || []).slice(0, 20);
-
-  if (
-    newReleases.length === 0 &&
-    recommendedAlbums.length === 0 &&
-    recommendedArtists.length === 0 &&
-    recommendedTracks.length === 0
-  ) {
-    return null;
-  }
-
-  return {
-    newReleases,
-    recommendedAlbums: recommendedAlbums.length > 0 ? recommendedAlbums : newReleases,
-    recommendedAlbumsPersonalized: false,
-    recommendedArtists: recommendedArtists.length > 0
-      ? recommendedArtists
-      : buildFallbackArtistsFromAlbums(recommendedAlbums.length > 0 ? recommendedAlbums : newReleases).slice(0, 20),
-    recommendedArtistsPersonalized: false,
-    recommendedTracks,
-  };
-}
 
 const buildSeedHomeFeedSnapshot = (): Pick<
   HomeFeedSnapshot,
@@ -446,27 +404,25 @@ export function useHomeFeeds({
   }, []);
 
   const loadFallbackHomeContent = useCallback(async (refreshSection?: string) => {
-    try {
-      const liveSections = await fetchTidalHotNewSections();
-      const liveFallback = buildLiveFallbackContentFromBrowseSections(liveSections);
-      if (liveFallback) {
-        return {
-          recommendedAlbums: rotateForRefresh(liveFallback.recommendedAlbums, refreshSection === "recalbums"),
-          recommendedArtists: rotateForRefresh(liveFallback.recommendedArtists, refreshSection === "recartists"),
-          recommendedAlbumsPersonalized: false,
-          recommendedArtistsPersonalized: false,
-          recommendedTracks: rotateForRefresh(liveFallback.recommendedTracks, refreshSection === "recommended"),
-          newReleases: rotateForRefresh(liveFallback.newReleases, refreshSection === "newreleases"),
-        };
-      }
-    } catch {
-      // Fall through to seeded picks when live discovery is unavailable.
-    }
+    const [editorPicks, discoveryAlbums, discoveryArtists, discoveryTracks] = await Promise.all([
+      fetchEditorsPicks().catch(() => [] as HomeAlbum[]),
+      Promise.all(HOME_DISCOVERY_QUERIES.slice(0, 3).map((query) => searchAlbums(query, 8).catch(() => [] as TidalAlbum[]))),
+      Promise.all(HOME_DISCOVERY_QUERIES.slice(1).map((query) => searchArtists(query, 6).catch(() => [] as TidalArtist[]))),
+      Promise.all(HOME_DISCOVERY_QUERIES.map((query) => searchTracks(query, 8).catch(() => [] as TidalTrack[]))),
+    ]);
 
-    const editorPicks = await fetchEditorsPicks();
-    const fallbackAlbums = (editorPicks.length > 0 ? editorPicks : FALLBACK_HOME_SEED_ALBUMS).slice(0, 20);
+    const qobuzAlbums = dedupeById(discoveryAlbums.flat().map(mapHomeAlbum))
+      .filter((album) => album.coverUrl !== "/placeholder.svg")
+      .slice(0, 20);
+    const fallbackAlbums = dedupeById([
+      ...qobuzAlbums,
+      ...(editorPicks.length > 0 ? editorPicks : FALLBACK_HOME_SEED_ALBUMS),
+    ]).slice(0, 20);
     const recommendedArtists = rotateForRefresh(
-      buildFallbackArtistsFromAlbums(fallbackAlbums).slice(0, 20),
+      dedupeById([
+        ...discoveryArtists.flat().map(mapHomeArtist),
+        ...buildFallbackArtistsFromAlbums(fallbackAlbums),
+      ]).slice(0, 20),
       refreshSection === "recartists",
     );
 
@@ -480,7 +436,10 @@ export function useHomeFeeds({
       ),
     );
     const recommendedTracks = rotateForRefresh(
-      dedupeById(interleaveTrackGroups(fallbackTrackGroups)).slice(0, 20),
+      dedupeById([
+        ...interleaveTrackGroups(fallbackTrackGroups),
+        ...filterPlayableTracks(discoveryTracks.flat().map((track) => tidalTrackToAppTrack(track))),
+      ]).slice(0, 20),
       refreshSection === "recommended",
     );
 

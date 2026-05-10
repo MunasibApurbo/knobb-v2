@@ -32,7 +32,7 @@ function normalizeTrackAudioQuality(quality: string): Track["audioQuality"] {
 
 function normalizeQuality(quality: string) {
   const token = String(quality || "HIGH").trim().toUpperCase();
-  if (token === "AUTO") return "HI_RES_LOSSLESS";
+  if (token === "AUTO") return "LOSSLESS";
   if (token === "MEDIUM") return "HIGH";
   if (token === "MAX") return "HI_RES_LOSSLESS";
   return token;

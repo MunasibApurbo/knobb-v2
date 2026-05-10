@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 
-import NotificationsPage from "@/pages/utility/NotificationsPage";
+import NotificationsPage from "@/pages/app/NotificationsPage";
 
 const notificationsPageMocks = vi.hoisted(() => {
   const pendingLoad = new Promise<never>(() => {});

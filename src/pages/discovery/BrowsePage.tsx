@@ -6,7 +6,7 @@ import { useNavigate } from "react-router-dom";
 
 import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Compass, FileSpreadsheet, Shapes, type LucideIcon } from "@/lib/icons/lucide-wrapper";
 
-import { ArtistCardWrapper, HomeAlbumCard, PlaylistCard, TrackCard } from "@/components/home/HomeMediaCards";
+import { ArtistCardWrapper, HomeAlbumCard, TrackCard } from "@/components/home/HomeMediaCards";
 import { ArtistGridDirectoryView } from "@/components/artist-grid/ArtistGridDirectoryView";
 import { PageTransition } from "@/components/layout/PageTransition";
 import { Button } from "@/components/ui/button";
@@ -141,11 +141,6 @@ function BrowseSectionHeader({
       </div>
     </div>
   );
-}
-
-function getPlaylistCoverUrl(image?: string | null, squareImage?: string | null) {
-  const candidate = squareImage || image;
-  return candidate ? getTidalImageUrl(candidate, "750x750") : "/placeholder.svg";
 }
 
 function isVisibleShelfItemPriority(
@@ -316,39 +311,7 @@ export default function BrowsePage() {
       );
     }
 
-    // playlists
-    const playlistItems = section.items as Extract<BrowseHotNewSection, { type: "playlists" }>["items"];
-    const currentPage = carousel.getCurrentPage(sectionKey, playlistItems.length);
-
-    return (
-      <section key={section.id} className={cn("browse-section home-motion-section page-panel", PANEL_SURFACE_CLASS)}>
-        <BrowseSectionHeader
-          title={section.title}
-          showPager={carousel.shouldShowPager(sectionKey, playlistItems.length)}
-          onPageBack={() => carousel.moveSectionPage(sectionKey, playlistItems.length, -1)}
-          onPageForward={() => carousel.moveSectionPage(sectionKey, playlistItems.length, 1)}
-          canPageBack={carousel.getCurrentPage(sectionKey, playlistItems.length) > 0}
-          canPageForward={carousel.getCurrentPage(sectionKey, playlistItems.length) < carousel.getPageCount(playlistItems.length) - 1}
-        />
-        <CarouselSection
-          items={playlistItems}
-          sectionKey={sectionKey}
-          carousel={carousel}
-          scrollMode="always"
-          renderItem={(playlist, index) => (
-            <PlaylistCard
-              key={playlist.uuid}
-              playlistId={playlist.uuid}
-              title={playlist.title}
-              coverUrl={getPlaylistCoverUrl(playlist.image, playlist.squareImage)}
-              trackCount={playlist.numberOfTracks}
-              isPriority={isVisibleShelfItemPriority(currentPage, carousel.cardCount, index)}
-              lightweight={denseBrowseShelf}
-            />
-          )}
-        />
-      </section>
-    );
+    return null;
   }
 
   const hotNewSectionsWithoutGenres = useMemo(

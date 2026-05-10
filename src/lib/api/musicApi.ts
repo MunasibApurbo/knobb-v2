@@ -2,6 +2,7 @@ import {
   API_INSTANCE_POOL,
   STREAMING_INSTANCE_POOL,
   musicCore,
+  type QobuzTrackStream,
   type EndpointLatencySnapshot,
   type SourceAlbum,
   type SourceArtist,
@@ -851,13 +852,31 @@ export async function getPlaybackSourceWithQuality(trackId: number, quality = "H
     }
 
     try {
-      const qobuzStreamUrl = await musicCore.getQobuzTrackStreamUrl(trackId, attempt).catch(() => null);
-      if (qobuzStreamUrl) {
-        const source = { url: qobuzStreamUrl, type: "direct" as const };
+      const qobuzStream = await (
+        typeof musicCore.getQobuzTrackStream === "function"
+          ? musicCore.getQobuzTrackStream(trackId, attempt)
+          : musicCore.getQobuzTrackStreamUrl(trackId, attempt).then((url) => (
+              url
+                ? {
+                    url,
+                    quality: null,
+                    audioQualityLabel: null,
+                    availableAudioQualityLabels: [],
+                  } satisfies QobuzTrackStream
+                : null
+            ))
+      ).catch(() => null);
+      if (qobuzStream?.url) {
+        const source = {
+          ...(qobuzStream.audioQualityLabel ? { audioQualityLabel: qobuzStream.audioQualityLabel } : {}),
+          ...(qobuzStream.availableAudioQualityLabels.length > 0 ? { availableAudioQualityLabels: qobuzStream.availableAudioQualityLabels } : {}),
+          url: qobuzStream.url,
+          type: "direct" as const,
+        };
         playbackSourceCache.set(cacheKey, source);
         return {
-          quality: normalizeResolvedAudioQuality(attempt),
-          capability: normalizeResolvedAudioQuality(attempt),
+          quality: normalizeResolvedAudioQuality(qobuzStream.quality),
+          capability: normalizeResolvedAudioQuality(qobuzStream.quality),
           source,
         };
       }

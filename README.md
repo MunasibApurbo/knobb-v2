@@ -10,7 +10,7 @@ Knobb is a desktop-first React/Vite music app with a custom playback UI, Netlify
 
 ## Repository Layout
 
-- `src/pages/`: route-level screens grouped by product area (`auth`, `main`, `music`, `utility`, `legal`, `artist-grid`)
+- `src/pages/`: route-level screens grouped by product area (`auth`, `discovery`, `catalog`, `app`, `legal`)
 - `src/components/`: reusable UI, shells, media cards, dialogs, and page sections
 - `src/hooks/`: focused hooks grouped by domain (`library`, `media`, `player`, `ui`, `data`, `auth`, `navigation`)
 - `src/lib/`: API clients, transforms, playback helpers, navigation helpers, and shared utilities
@@ -47,12 +47,6 @@ cp .env.example .env.local
 npm run dev
 ```
 
-If you need the recovered backup snapshot for comparison only:
-
-```sh
-npm run dev:backup
-```
-
 ## Verification Commands
 
 Run these before opening or merging a pull request:
@@ -79,6 +73,9 @@ Frontend runtime:
 - `VITE_SUPABASE_PUBLISHABLE_KEY`
 - `VITE_TURNSTILE_SITE_KEY`
 - `VITE_SITE_URL` (recommended for canonical URLs and share metadata)
+- `VITE_HIFI_HOST` (optional built-in HiFi/Subsonic server URL)
+- `VITE_HIFI_USERNAME` (optional built-in HiFi/Subsonic username)
+- `VITE_HIFI_PASSWORD` (optional built-in HiFi/Subsonic password)
 
 Server and function runtime:
 
@@ -108,6 +105,9 @@ Recommended Netlify environment variables:
 - `VITE_SUPABASE_PUBLISHABLE_KEY`
 - `VITE_TURNSTILE_SITE_KEY`
 - `VITE_SITE_URL`
+- optional `VITE_HIFI_HOST`
+- optional `VITE_HIFI_USERNAME`
+- optional `VITE_HIFI_PASSWORD`
 - `YTMUSIC_COOKIE` or `YTMUSIC_COOKIE_FILE`
 - optional `YTMUSIC_VISITOR_DATA`
 - optional `YTMUSIC_PO_TOKEN`

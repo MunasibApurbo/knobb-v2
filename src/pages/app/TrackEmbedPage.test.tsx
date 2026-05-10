@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { Track } from "@/types/music";
-import TrackEmbedPage from "@/pages/utility/TrackEmbedPage";
+import TrackEmbedPage from "@/pages/app/TrackEmbedPage";
 
 const trackEmbedMocks = vi.hoisted(() => ({
   getTrackInfo: vi.fn(),

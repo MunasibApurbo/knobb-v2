@@ -82,6 +82,7 @@ export {
   Volume1,
   Volume2,
   VolumeX,
+  Waves,
   X,
   type LucideIcon,
 } from "lucide-react";

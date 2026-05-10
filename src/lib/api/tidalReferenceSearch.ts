@@ -3,9 +3,7 @@ import {
   getTidalImageUrl,
   searchAlbums,
   searchArtists,
-  searchPlaylists,
   searchTracks,
-  searchVideos,
   tidalTrackToAppTrack,
 } from "@/lib/api/musicApi";
 import type { TidalArtist } from "@/lib/api/musicApiTypes";
@@ -106,12 +104,10 @@ export async function searchTidalReference(query: string) {
   }
   const normalizedQuery = normalizeSearchableText(trimmed);
 
-  const [tracks, videos, artists, albums, playlists] = await Promise.all([
+  const [tracks, artists, albums] = await Promise.all([
     searchTracks(trimmed, 30).catch(() => []),
-    searchVideos(trimmed, 20).catch(() => []),
     searchArtists(trimmed, 16).catch(() => []),
     searchAlbums(trimmed, 15).catch(() => []),
-    searchPlaylists(trimmed, 15).catch(() => []),
   ]);
 
   const dedupe = <T>(items: T[], keyFn: (item: T) => string) => {
@@ -140,21 +136,7 @@ export async function searchTidalReference(query: string) {
         return rightScore - leftScore;
       })
       .slice(0, 30),
-    videos: dedupe(videos, (track) => String(track.id))
-      .map((track) => tidalTrackToAppTrack(track))
-      .sort((left, right) => {
-        const leftScore =
-          scoreText(normalizedQuery, normalizeSearchableText(left.title)) * 1.8 +
-          scoreText(normalizedQuery, normalizeSearchableText(left.artist)) +
-          scoreText(normalizedQuery, normalizeSearchableText(left.album)) * 0.65;
-        const rightScore =
-          scoreText(normalizedQuery, normalizeSearchableText(right.title)) * 1.8 +
-          scoreText(normalizedQuery, normalizeSearchableText(right.artist)) +
-          scoreText(normalizedQuery, normalizeSearchableText(right.album)) * 0.65;
-
-        return rightScore - leftScore;
-      })
-      .slice(0, 20),
+    videos: [],
     artists: dedupe(artists, (artist) => String(artist.id))
       .filter((artist) => !shouldExcludeArtistFromProfiles(normalizedQuery, artist))
       .map((artist) => ({
@@ -186,24 +168,6 @@ export async function searchTidalReference(query: string) {
         return rightScore - leftScore;
       })
       .slice(0, 15),
-    playlists: dedupe(playlists, (playlist) => String(playlist.uuid || playlist.title))
-      .map((playlist) => ({
-        id: playlist.uuid || `playlist-${playlist.title.toLowerCase().replace(/\s+/g, "-")}`,
-        title: playlist.title,
-        description: playlist.description || "",
-        trackCount: playlist.numberOfTracks || 0,
-        coverUrl: toImageUrl(playlist.squareImage || playlist.image, "640x640"),
-      }))
-      .sort((left, right) => {
-        const leftScore =
-          scoreText(normalizedQuery, normalizeSearchableText(left.title)) * 1.5 +
-          scoreText(normalizedQuery, normalizeSearchableText(left.description));
-        const rightScore =
-          scoreText(normalizedQuery, normalizeSearchableText(right.title)) * 1.5 +
-          scoreText(normalizedQuery, normalizeSearchableText(right.description));
-
-        return rightScore - leftScore;
-      })
-      .slice(0, 15),
+    playlists: [],
   };
 }

@@ -3,10 +3,10 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { MetadataProvider } from "@/components/metadata/MetadataProvider";
-import ArtistPage from "@/pages/music/ArtistPage";
-import BrowsePage from "@/pages/main/BrowsePage";
-import HomePage from "@/pages/main/HomePage";
-import SearchPage from "@/pages/main/SearchPage";
+import ArtistPage from "@/pages/catalog/ArtistPage";
+import BrowsePage from "@/pages/discovery/BrowsePage";
+import HomePage from "@/pages/discovery/HomePage";
+import SearchPage from "@/pages/discovery/SearchPage";
 
 const responsiveMocks = vi.hoisted(() => {
   const tracks = Array.from({ length: 5 }, (_value, index) => ({

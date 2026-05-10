@@ -57,6 +57,13 @@ export type {
   SourceTrackLookup,
 };
 
+export type QobuzTrackStream = {
+  url: string;
+  quality: "HIGH" | "LOSSLESS" | "MAX" | null;
+  audioQualityLabel: string | null;
+  availableAudioQualityLabels: string[];
+};
+
 export {
   API_INSTANCE_POOL,
   STREAMING_INSTANCE_POOL,
@@ -394,9 +401,9 @@ class MusicCoreClient {
   }
 
   async getStreamUrl(trackId: number, quality = "HI_RES_LOSSLESS") {
-    const qobuzStreamUrl = await this.getQobuzTrackStreamUrl(trackId, quality).catch(() => null);
-    if (qobuzStreamUrl) {
-      return qobuzStreamUrl;
+    const qobuzStream = await this.getQobuzTrackStream(trackId, quality).catch(() => null);
+    if (qobuzStream?.url) {
+      return qobuzStream.url;
     }
 
     return resolveStreamUrl(
@@ -412,9 +419,22 @@ class MusicCoreClient {
   }
 
   async getQobuzTrackStreamUrl(trackId: number, quality = "HI_RES_LOSSLESS") {
+    const qobuzStream = await this.getQobuzTrackStream(trackId, quality);
+    return qobuzStream?.url || null;
+  }
+
+  async getQobuzTrackStream(trackId: number, quality = "HI_RES_LOSSLESS"): Promise<QobuzTrackStream | null> {
     const cacheKey = `qobuz:${trackId}:${quality}`;
     if (this.streamCache.has(cacheKey)) {
-      return this.streamCache.get(cacheKey) || null;
+      const cachedUrl = this.streamCache.get(cacheKey) || null;
+      return cachedUrl
+        ? {
+            url: cachedUrl,
+            quality: null,
+            audioQualityLabel: null,
+            availableAudioQualityLabels: [],
+          }
+        : null;
     }
 
     const track = await this.getTrackMetadata(trackId).catch(() => null);
@@ -429,7 +449,7 @@ class MusicCoreClient {
     }
 
     this.streamCache.set(cacheKey, qobuzResult.url);
-    return qobuzResult.url;
+    return qobuzResult;
   }
 
   async getVideo(videoId: number) {
@@ -569,7 +589,30 @@ class MusicCoreClient {
         const streamJson = await this.requestQobuzJson(instance, `/api/download-music?${downloadParams.toString()}`);
         const url = getQobuzDownloadUrl(streamJson);
         if (url) {
-          return { url };
+          const bitDepth = getQobuzDownloadNumericMetadata(streamJson, [
+            "bit_depth",
+            "bitDepth",
+            "maximum_bit_depth",
+            "maximumBitDepth",
+          ]);
+          const rawSampleRate = getQobuzDownloadNumericMetadata(streamJson, [
+            "sampling_rate",
+            "samplingRate",
+            "maximum_sampling_rate",
+            "maximumSamplingRate",
+          ]);
+          const sampleRateKhz = rawSampleRate && rawSampleRate > 1000
+            ? Math.round((rawSampleRate / 1000) * 10) / 10
+            : rawSampleRate;
+          const audioQualityLabel = formatQobuzAudioQualityLabel(bitDepth, sampleRateKhz);
+          const resolvedQuality = deriveQobuzResolvedQuality(bitDepth);
+
+          return {
+            url,
+            quality: audioQualityLabel ? resolvedQuality : null,
+            audioQualityLabel,
+            availableAudioQualityLabels: audioQualityLabel ? [audioQualityLabel] : [],
+          };
         }
       } catch {
         continue;
@@ -697,13 +740,15 @@ function mapQobuzQuality(quality: string) {
     case "MAX":
     case "MASTER":
       return "27";
-    case "HIGH":
-      return "6";
-    case "LOW":
-      return "5";
-    case "LOSSLESS":
-    default:
+    case "HI_RES":
       return "7";
+    case "LOSSLESS":
+      return "6";
+    case "MEDIUM":
+    case "HIGH":
+      return "5";
+    default:
+      return "6";
   }
 }
 
@@ -739,4 +784,58 @@ function getQobuzDownloadUrl(payload: unknown) {
 
   const url = (data as { url?: unknown }).url;
   return typeof url === "string" && url.trim() ? url.trim() : null;
+}
+
+function getQobuzDownloadMetadataValue(payload: unknown, keys: string[]) {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const data = "data" in payload ? (payload as { data?: unknown }).data : payload;
+  if (!data || typeof data !== "object") {
+    return null;
+  }
+
+  for (const key of keys) {
+    const value = (data as Record<string, unknown>)[key];
+    if (value !== undefined && value !== null && value !== "") {
+      return value;
+    }
+  }
+
+  return null;
+}
+
+function getQobuzDownloadNumericMetadata(payload: unknown, keys: string[]) {
+  const value = getQobuzDownloadMetadataValue(payload, keys);
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function formatQobuzAudioQualityLabel(bitDepth: number | null, sampleRateKhz: number | null) {
+  if (!bitDepth && !sampleRateKhz) {
+    return null;
+  }
+
+  if (bitDepth && sampleRateKhz) {
+    return `FLAC ${bitDepth}-bit / ${sampleRateKhz} kHz`;
+  }
+
+  if (bitDepth) {
+    return `FLAC ${bitDepth}-bit`;
+  }
+
+  return `FLAC ${sampleRateKhz} kHz`;
+}
+
+function deriveQobuzResolvedQuality(bitDepth: number | null) {
+  if (bitDepth && bitDepth >= 24) {
+    return "MAX" as const;
+  }
+
+  if (bitDepth && bitDepth >= 16) {
+    return "LOSSLESS" as const;
+  }
+
+  return "HIGH" as const;
 }

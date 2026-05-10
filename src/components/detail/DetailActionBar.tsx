@@ -6,7 +6,7 @@ export const DETAIL_ACTION_BUTTON_CLASS =
   "detail-action-button hero-action-btn menu-sweep-hover group relative flex h-14 items-center justify-center overflow-hidden border-r border-white/5 bg-transparent px-4 font-semibold text-sm transition-colors last:border-r-0 hover:text-black md:px-5 md:text-base [&>*]:relative [&>*]:z-10";
 
 export const DETAIL_PRIMARY_ACTION_BUTTON_CLASS =
-  "detail-action-button hero-action-btn group relative flex h-14 items-center justify-center overflow-hidden border-r border-white/5 bg-[hsl(var(--player-waveform))] px-4 font-bold text-sm text-black transition-all last:border-r-0 hover:brightness-105 md:px-5 md:text-base [&>*]:relative [&>*]:z-10";
+  "detail-action-button hero-action-btn group relative flex h-14 items-center justify-center overflow-hidden border-r border-white/5 bg-[hsl(var(--player-waveform)/0.96)] px-4 font-bold text-sm text-black transition-all last:border-r-0 hover:brightness-105 md:px-5 md:text-base [&>*]:relative [&>*]:z-10";
 
 export const DETAIL_DESTRUCTIVE_ACTION_BUTTON_CLASS =
   "detail-action-button hero-action-btn destructive-sweep-hover group relative flex h-14 items-center justify-center overflow-hidden border-r border-white/5 bg-rose-500/[0.08] px-4 font-semibold text-sm text-rose-200 transition-colors last:border-r-0 hover:text-white md:px-5 md:text-base [&_svg]:text-rose-300 [&>*]:relative [&>*]:z-10";

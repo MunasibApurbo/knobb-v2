@@ -30,15 +30,16 @@ describe("audioQuality", () => {
   it("formats user-facing labels by language", () => {
     expect(formatAudioQualityLabel("AUTO")).toBe("Auto");
     expect(formatAudioQualityLabel("LOSSLESS")).toBe("Lossless");
-    expect(formatAudioQualityLabel("MAX")).toBe("Best");
+    expect(formatAudioQualityLabel("MAX")).toBe("Max");
     expect(formatAudioQualityLabel("LOW", "bn")).toBe("লো");
   });
 
   it("formats the technical quality tags", () => {
-    expect(formatAudioQualityTag("AUTO")).toBe("Adaptive");
-    expect(formatAudioQualityTag("HIGH")).toBe("320 kbps");
-    expect(formatAudioQualityTag("LOSSLESS")).toBe("16-bit");
-    expect(formatAudioQualityTag("MAX")).toBe("24-bit");
+    expect(formatAudioQualityTag("AUTO")).toBe("Adapts to the best stream the source can deliver");
+    expect(formatAudioQualityTag("HIGH")).toBe("High-quality compressed audio");
+    expect(formatAudioQualityTag("LOSSLESS")).toBe("CD-quality lossless audio");
+    expect(formatAudioQualityTag("MAX")).toBe("Highest quality the source can provide");
+    expect(formatAudioQualityTag("HIGH", "tidal")).toBe("AAC 320kbps");
   });
 
   it("maps resolved stream labels into the app quality tiers", () => {
@@ -62,12 +63,12 @@ describe("audioQuality", () => {
 
   it("builds select options from the shared labels", () => {
     expect(getAudioQualityOptions("en")).toEqual([
-      { value: "AUTO", label: "Auto", tag: "Adaptive" },
-      { value: "LOW", label: "Low", tag: "96 kbps" },
-      { value: "MEDIUM", label: "Normal", tag: "160 kbps" },
-      { value: "HIGH", label: "High", tag: "320 kbps" },
-      { value: "LOSSLESS", label: "Lossless", tag: "16-bit" },
-      { value: "MAX", label: "Best", tag: "24-bit" },
+      { value: "AUTO", label: "Auto", tag: "Adapts to the best stream the source can deliver" },
+      { value: "LOW", label: "Low", tag: "Entry quality for limited bandwidth" },
+      { value: "MEDIUM", label: "Normal", tag: "Balanced stream with lower data use" },
+      { value: "HIGH", label: "High", tag: "High-quality compressed audio" },
+      { value: "LOSSLESS", label: "Lossless", tag: "CD-quality lossless audio" },
+      { value: "MAX", label: "Max", tag: "Highest quality the source can provide" },
     ]);
   });
 
@@ -85,16 +86,26 @@ describe("audioQuality", () => {
 
   it("limits youtube music to actual supported audio tiers", () => {
     expect(getAudioQualityOptionsForSource("youtube-music")).toEqual([
-      { value: "AUTO", label: "Auto", tag: "Adaptive" },
-      { value: "LOW", label: "Low", tag: "96 kbps" },
-      { value: "MEDIUM", label: "Normal", tag: "160 kbps" },
-      { value: "HIGH", label: "High", tag: "320 kbps" },
+      { value: "AUTO", label: "Auto", tag: "Uses the strongest YouTube Music stream available" },
+      { value: "LOW", label: "Low", tag: "About 96 kbps" },
+      { value: "MEDIUM", label: "Normal", tag: "About 160 kbps" },
+      { value: "HIGH", label: "High", tag: "Best available YouTube Music stream" },
+    ]);
+  });
+
+  it("uses source-aware quality wording for qobuz-backed playback", () => {
+    expect(getAudioQualityOptionsForSource("tidal")).toEqual([
+      { value: "AUTO", label: "Auto (Adaptive)", tag: "Targets the best stream available for each track" },
+      { value: "LOW", label: "AAC 96kbps", tag: "Low-bitrate fallback stream" },
+      { value: "HIGH", label: "AAC 320kbps", tag: "AAC 320kbps" },
+      { value: "LOSSLESS", label: "Lossless (16-bit)", tag: "CD-quality FLAC, 16-bit / 44.1 kHz" },
+      { value: "MAX", label: "Hi-Res Lossless (24-bit)", tag: "Hi-Res FLAC up to 24-bit / 192 kHz" },
     ]);
   });
 
   it("maps unsupported requested qualities to the effective provider quality", () => {
     expect(getEffectiveAudioQualityForSource("AUTO", "youtube-music")).toBe("HIGH");
-    expect(getEffectiveAudioQualityForSource("AUTO", "tidal")).toBe("MAX");
+    expect(getEffectiveAudioQualityForSource("AUTO", "tidal")).toBe("LOSSLESS");
     expect(getEffectiveAudioQualityForSource("LOSSLESS", "youtube-music")).toBe("HIGH");
     expect(getEffectiveAudioQualityForSource("MAX", "youtube-music")).toBe("HIGH");
     expect(getEffectiveAudioQualityForSource("MEDIUM", "tidal")).toBe("HIGH");
@@ -108,10 +119,10 @@ describe("audioQuality", () => {
 
   it("limits track options to the actual track capability", () => {
     expect(getAudioQualityOptionsForTrack("tidal", "LOSSLESS")).toEqual([
-      { value: "AUTO", label: "Auto", tag: "Adaptive" },
-      { value: "LOW", label: "Low", tag: "96 kbps" },
-      { value: "HIGH", label: "High", tag: "320 kbps" },
-      { value: "LOSSLESS", label: "Lossless", tag: "16-bit" },
+      { value: "AUTO", label: "Auto (Adaptive)", tag: "Targets the best stream available for each track" },
+      { value: "LOW", label: "AAC 96kbps", tag: "Low-bitrate fallback stream" },
+      { value: "HIGH", label: "AAC 320kbps", tag: "AAC 320kbps" },
+      { value: "LOSSLESS", label: "Lossless (16-bit)", tag: "CD-quality FLAC, 16-bit / 44.1 kHz" },
     ]);
   });
 

@@ -3,14 +3,15 @@ import { useEffect, useMemo, useState } from "react";
 import type { HomeAlbum, HomeArtist } from "@/hooks/data/useHomeFeeds";
 import {
   getAlbumTracks,
-  getPlaylistWithTracks,
-  searchPlaylists,
+  getTidalImageUrl,
+  searchAlbums,
+  searchArtists,
+  searchTracks,
 } from "@/lib/api/musicApi";
-import type { TidalPlaylist } from "@/lib/api/musicApiTypes";
+import type { TidalAlbum, TidalArtist } from "@/lib/api/musicApi";
 import { tidalTrackToAppTrack } from "@/lib/api/musicApiTransforms";
 import { BROWSE_GENRES } from "@/lib/api/browseGenres";
 import { fetchEditorsPicks } from "@/lib/api/editorsPicks";
-import { fetchTidalHotNewSections } from "@/lib/api/tidalBrowseApi";
 import type { Track } from "@/types/music";
 
 type BrowseGenre = {
@@ -54,13 +55,6 @@ export type BrowseHotNewSection =
       type: "videos";
       items: Track[];
       source: "tidal-api" | "monochrome" | "recommendations";
-    }
-  | {
-      id: string;
-      title: string;
-      type: "playlists";
-      items: TidalPlaylist[];
-      source: "tidal-api" | "monochrome" | "recommendations";
     };
 
 type UseBrowseHotNewOptions = {
@@ -72,36 +66,16 @@ type UseBrowseHotNewOptions = {
   recentTracks: Track[];
 };
 
-const HIT_PLAYLIST_TITLES = [
-  "TIDAL's Top Hits",
-  "Pop Hits",
-  "Rock Hits",
-  "Country Hits",
-  "Rap Hits",
-  "R&B Hits",
-  "Indie Hits",
-  "Exitos De Hoy",
-  "Gospel Hits",
-  "DJ Hits",
-  "Latin Hits",
-  "Dance Hits",
-  "Alternative Hits",
-  "Afrobeats Hits",
-];
-
-const FEATURED_PLAYLIST_TITLES = [
-  "New Arrivals",
-  "New Arrivals: Hip-Hop & R&B",
-  "New Arrivals: Pop and R&B",
-  "New Arrivals: Hip-Hop and Latin",
-  "Rihanna Essentials",
-  "Smokey Robinson Essentials",
-  "The Weeknd Essentials",
-  "Beyonce Essentials",
-  "Drake Essentials",
-  "Kendrick Lamar Essentials",
-  "Taylor Swift Essentials",
-  "Bad Bunny Essentials",
+const DISCOVERY_SECTION_DEFINITIONS: Array<{
+  id: string;
+  title: string;
+  query: string;
+  type: "albums" | "artists" | "tracks";
+}> = [
+  { id: "catalog-pop-radar", title: "Pop Radar", query: "pop hits 2026", type: "albums" },
+  { id: "catalog-indie-now", title: "Indie Now", query: "indie alternative essentials", type: "albums" },
+  { id: "catalog-global-pulse", title: "Global Pulse", query: "global music hits", type: "tracks" },
+  { id: "catalog-electronic-radar", title: "Electronic Radar", query: "dance electronic club hits", type: "artists" },
 ];
 
 function dedupeTracks(tracks: Track[]) {
@@ -112,71 +86,6 @@ function dedupeTracks(tracks: Track[]) {
     seen.add(key);
     return true;
   });
-}
-
-function normalizePlaylistTitle(value: string) {
-  return value
-    .toLowerCase()
-    .replace(/[’']/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-function pickBestPlaylistMatch(query: string, results: TidalPlaylist[]) {
-  const normalizedQuery = normalizePlaylistTitle(query);
-
-  return [...results]
-    .sort((left, right) => {
-      const leftTitle = normalizePlaylistTitle(left.title);
-      const rightTitle = normalizePlaylistTitle(right.title);
-
-      const leftExact = leftTitle === normalizedQuery ? 3 : leftTitle.includes(normalizedQuery) ? 2 : 1;
-      const rightExact = rightTitle === normalizedQuery ? 3 : rightTitle.includes(normalizedQuery) ? 2 : 1;
-
-      if (leftExact !== rightExact) {
-        return rightExact - leftExact;
-      }
-
-      return (right.popularity || 0) - (left.popularity || 0);
-    })[0] || null;
-}
-
-async function loadNamedPlaylists(titles: string[]) {
-  const matches = await Promise.all(
-    titles.map(async (title) => {
-      try {
-        const result = await searchPlaylists(title, 16);
-        return pickBestPlaylistMatch(title, result);
-      } catch {
-        return null;
-      }
-    }),
-  );
-
-  const seen = new Set<string>();
-
-  return matches.filter((playlist): playlist is TidalPlaylist => {
-    if (!playlist) return false;
-    if (seen.has(playlist.uuid)) return false;
-    seen.add(playlist.uuid);
-    return true;
-  });
-}
-
-async function hydratePlaylistsWithTrackCounts(playlists: TidalPlaylist[]) {
-  const settled = await Promise.allSettled(
-    playlists.map(async (playlist) => {
-      const detailed = await getPlaylistWithTracks(playlist.uuid);
-      return {
-        ...playlist,
-        numberOfTracks: detailed.tracks.length || playlist.numberOfTracks,
-      };
-    }),
-  );
-
-  return settled.map((entry, index) =>
-    entry.status === "fulfilled" ? entry.value : playlists[index],
-  );
 }
 
 async function loadNewReleaseTracks(albums: HomeAlbum[]) {
@@ -277,12 +186,73 @@ function createQuickSections({
   return sections;
 }
 
+function mapAlbumToHomeAlbum(album: TidalAlbum): HomeAlbum {
+  return {
+    id: album.id,
+    title: album.title,
+    artist: album.artist?.name || album.artists?.[0]?.name || "Various Artists",
+    artistId: album.artist?.id || album.artists?.[0]?.id,
+    coverUrl: getTidalImageUrl(album.cover, "750x750"),
+    releaseDate: album.releaseDate,
+    source: "tidal",
+  };
+}
+
+function mapArtistToHomeArtist(artist: TidalArtist): HomeArtist {
+  return {
+    id: artist.id,
+    name: artist.name,
+    imageUrl: artist.picture ? getTidalImageUrl(artist.picture, "750x750") : "/placeholder.svg",
+    source: "tidal",
+  };
+}
+
+async function buildGenreDiscoverySections() {
+  const settled = await Promise.allSettled(
+    DISCOVERY_SECTION_DEFINITIONS.map(async (definition) => {
+      if (definition.type === "albums") {
+        const albums = await searchAlbums(definition.query, 18);
+        return {
+          id: definition.id,
+          title: definition.title,
+          type: "albums" as const,
+          items: albums.map(mapAlbumToHomeAlbum).filter((album) => album.coverUrl !== "/placeholder.svg").slice(0, 18),
+          source: "recommendations" as const,
+        };
+      }
+
+      if (definition.type === "artists") {
+        const artists = await searchArtists(definition.query, 18);
+        return {
+          id: definition.id,
+          title: definition.title,
+          type: "artists" as const,
+          items: artists.map(mapArtistToHomeArtist).slice(0, 18),
+          source: "recommendations" as const,
+        };
+      }
+
+      const tracks = await searchTracks(definition.query, 24);
+      return {
+        id: definition.id,
+        title: definition.title,
+        type: "tracks" as const,
+        items: dedupeTracks(tracks.map((track) => tidalTrackToAppTrack(track))).slice(0, 24),
+        source: "recommendations" as const,
+      };
+    }),
+  );
+
+  return settled
+    .flatMap((entry) => entry.status === "fulfilled" ? [entry.value] : [])
+    .filter((section) => section.items.length > 0);
+}
+
 async function buildEnhancedSections(newReleases: HomeAlbum[]) {
-  const [hits, featured, newTracks] = await Promise.all([
-    loadNamedPlaylists(HIT_PLAYLIST_TITLES).then((items) => hydratePlaylistsWithTrackCounts(items)),
-    loadNamedPlaylists(FEATURED_PLAYLIST_TITLES).then((items) => hydratePlaylistsWithTrackCounts(items)),
-    newReleases.length > 0 ? loadNewReleaseTracks(newReleases).catch(() => [] as Track[]) : Promise.resolve([] as Track[]),
-  ]);
+  const newTracks = newReleases.length > 0
+    ? await loadNewReleaseTracks(newReleases).catch(() => [] as Track[])
+    : [];
+  const genreDiscoverySections = await buildGenreDiscoverySections().catch(() => [] as BrowseHotNewSection[]);
 
   const sections: BrowseHotNewSection[] = [];
 
@@ -296,27 +266,7 @@ async function buildEnhancedSections(newReleases: HomeAlbum[]) {
     });
   }
 
-  if (hits.length > 0) {
-    sections.push({
-      id: "the-hits",
-      title: "The Hits",
-      type: "playlists",
-      items: hits,
-      source: "recommendations",
-    });
-  }
-
-  if (featured.length > 0) {
-    sections.push({
-      id: "featured-playlists",
-      title: "Featured Playlists",
-      type: "playlists",
-      items: featured,
-      source: "recommendations",
-    });
-  }
-
-  return sections;
+  return [...sections, ...genreDiscoverySections];
 }
 
 function mergeSections(...collections: BrowseHotNewSection[][]) {
@@ -342,8 +292,6 @@ export function useBrowseHotNew({
   recommendedTracks,
   recentTracks,
 }: UseBrowseHotNewOptions) {
-  const [liveSections, setLiveSections] = useState<BrowseHotNewSection[]>([]);
-  const [liveLoaded, setLiveLoaded] = useState(false);
   const [editorsPicks, setEditorsPicks] = useState<HomeAlbum[]>([]);
   const [editorsLoaded, setEditorsLoaded] = useState(false);
   const [enhancedSections, setEnhancedSections] = useState<BrowseHotNewSection[]>([]);
@@ -376,43 +324,9 @@ export function useBrowseHotNew({
     () => mergeSections(quickSections, enhancedSections),
     [enhancedSections, quickSections],
   );
-
-  const sections = liveSections.length > 0 ? liveSections : fallbackSections;
-
-  useEffect(() => {
-    let cancelled = false;
-
-    void (async () => {
-      try {
-        const nextSections = await fetchTidalHotNewSections();
-        if (!cancelled) {
-          setLiveSections(nextSections as BrowseHotNewSection[]);
-          if (nextSections.length === 0) {
-            setError(true);
-          }
-        }
-      } catch {
-        if (!cancelled) {
-          setError(true);
-          setLiveSections([]);
-        }
-      } finally {
-        if (!cancelled) {
-          setLiveLoaded(true);
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const sections = fallbackSections;
 
   useEffect(() => {
-    if (liveSections.length > 0) {
-      return;
-    }
-
     let cancelled = false;
 
     void (async () => {
@@ -435,15 +349,9 @@ export function useBrowseHotNew({
     return () => {
       cancelled = true;
     };
-  }, [liveSections.length]);
+  }, []);
 
   useEffect(() => {
-    if (liveSections.length > 0) {
-      setEnhancedSections([]);
-      setEnhancedLoaded(true);
-      return;
-    }
-
     if (!baseLoaded) {
       setEnhancedSections([]);
       setEnhancedLoaded(false);
@@ -473,11 +381,11 @@ export function useBrowseHotNew({
     return () => {
       cancelled = true;
     };
-  }, [baseLoaded, liveSections.length, newReleases]);
+  }, [baseLoaded, newReleases]);
 
   return {
     error,
-    loaded: sections.length > 0 || liveLoaded || editorsLoaded || (baseLoaded && enhancedLoaded),
+    loaded: sections.length > 0 || editorsLoaded || (baseLoaded && enhancedLoaded),
     sections,
   };
 }

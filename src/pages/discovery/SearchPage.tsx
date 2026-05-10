@@ -178,9 +178,6 @@ type SearchRowProps = {
   onSelect: () => void;
   roundedImage?: boolean;
   isCurrent?: boolean;
-  onPlay?: () => void;
-  onLike?: () => void;
-  isLiked?: boolean;
   onRowMouseEnter?: () => void;
   onRowFocus?: () => void;
   onRowPointerDown?: () => void;
@@ -199,9 +196,6 @@ const SearchRow = memo(forwardRef<HTMLDivElement, SearchRowProps>(function Searc
   onSelect,
   roundedImage = true,
   isCurrent = false,
-  onPlay,
-  onLike,
-  isLiked,
   onRowMouseEnter,
   onRowFocus,
   onRowPointerDown,
@@ -251,30 +245,7 @@ const SearchRow = memo(forwardRef<HTMLDivElement, SearchRowProps>(function Searc
             }}
           />
         ) : null}
-        {(onPlay || onLike) && (
-          <div className="absolute inset-0 flex items-center justify-center gap-1 bg-black/40 opacity-100 transition-opacity md:opacity-0 md:group-hover/img:opacity-100">
-            {onPlay && (
-              <button
-                type="button"
-                aria-label={typeof title === "string" ? `Play ${title}` : "Play result"}
-                onClick={(e) => { e.stopPropagation(); onPlay(); }}
-                className="flex h-7 w-7 items-center justify-center rounded-[var(--control-radius)] bg-[hsl(var(--dynamic-accent))] text-foreground transition-transform hover:scale-110"
-              >
-                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-              </button>
-            )}
-            {onLike && (
-              <button
-                type="button"
-                aria-label={typeof title === "string" ? `Save ${title}` : "Save result"}
-                onClick={(e) => { e.stopPropagation(); onLike(); }}
-                className="w-7 h-7 flex items-center justify-center rounded-[var(--control-radius)] bg-black/50 text-white hover:scale-110 transition-transform"
-              >
-                <Heart className={`w-3.5 h-3.5 ${isLiked ? "fill-current text-[hsl(var(--dynamic-accent))]" : ""}`} />
-              </button>
-            )}
-          </div>
-        )}
+
       </div>
 
       <div className="relative z-10 min-w-0 flex-1">
@@ -340,7 +311,11 @@ export default function SearchPage() {
     Boolean(trimmedQuery) &&
     (trimmedQuery !== activeSearchQuery || (!hasRenderableResultsForCurrentQuery && selectedSourceState.status === "loading"));
   const visibleTabs = useMemo(
-    () => (youtubeMusicSearchOnlyMode ? SEARCH_ONLY_TABS : TABS),
+    () => (
+      youtubeMusicSearchOnlyMode
+        ? SEARCH_ONLY_TABS
+        : TABS
+    ),
     [youtubeMusicSearchOnlyMode],
   );
   const visibleResults = useMemo(
@@ -786,7 +761,7 @@ export default function SearchPage() {
 
   const handleToggleFavoriteArtist = async (artist: SearchArtistResult) => {
     if (typeof artist.id !== "number") {
-      toast.error("Saving favorite artists is currently available for TIDAL artists only");
+      toast.error("Saving favorite artists is currently available for catalog artists only");
       return;
     }
 
@@ -868,9 +843,6 @@ export default function SearchPage() {
             onRowMouseEnter={() => prefetchArtist(visibleResults.artists[0].id, getArtistSource(visibleResults.artists[0]))}
             onRowFocus={() => prefetchArtist(visibleResults.artists[0].id, getArtistSource(visibleResults.artists[0]))}
             onRowPointerDown={() => prefetchArtist(visibleResults.artists[0].id, getArtistSource(visibleResults.artists[0]))}
-            onPlay={() => playArtist(visibleResults.artists[0].id, visibleResults.artists[0].name)}
-            onLike={typeof visibleResults.artists[0].id === "number" ? () => void handleToggleFavoriteArtist(visibleResults.artists[0]) : undefined}
-            isLiked={typeof visibleResults.artists[0].id === "number" ? isFavorite(visibleResults.artists[0].id) : false}
           />
         </ArtistContextMenu>
       ) : null}
@@ -976,9 +948,6 @@ export default function SearchPage() {
                 onRowMouseEnter={() => prefetchArtist(artist.id, getArtistSource(artist))}
                 onRowFocus={() => prefetchArtist(artist.id, getArtistSource(artist))}
                 onRowPointerDown={() => prefetchArtist(artist.id, getArtistSource(artist))}
-                onPlay={() => playArtist(artist.id, artist.name)}
-                onLike={typeof artist.id === "number" ? () => void handleToggleFavoriteArtist(artist) : undefined}
-                isLiked={typeof artist.id === "number" ? isFavorite(artist.id) : false}
               />
             </ArtistContextMenu>
           ))}

@@ -1,6 +1,7 @@
-import { Settings2, AudioLines, Blend, Gauge, Moon } from "@/lib/icons/lucide-wrapper";
+import { Settings2, AudioLines, Blend, Moon, Volume2, Music, Waves } from "@/lib/icons/lucide-wrapper";
 import { usePlayer } from "@/contexts/PlayerContext";
 import { useSettings } from "@/contexts/SettingsContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -9,29 +10,16 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { VolumeBar } from "@/components/player/VolumeBar";
-import { Switch } from "@/components/ui/switch";
 import {
   formatAudioQualityLabel,
-  getAudioQualityOptionsForTrack,
+  getAudioQualityOptionsForSource,
   getHighestResolvedAudioQuality,
   getAudioQualityTierFromResolvedLabel,
   getEffectivePlaybackQuality,
   getPlayableAudioQualityForTrack,
+  getSupportedAudioQualities,
 } from "@/lib/audio/audioQuality";
 import { getTrackSource } from "@/lib/utils/librarySources";
-
-const PLAYBACK_SPEED_OPTIONS = [
-  { key: "0.8", label: "0.8x" },
-  { key: "1", label: "1x" },
-  { key: "1.25", label: "1.25x" },
-  { key: "1.5", label: "1.5x" },
-  { key: "2", label: "2x" },
-] as const;
-const PLAYBACK_SPEED_VALUES = PLAYBACK_SPEED_OPTIONS.map((option) => Number(option.key));
-function formatPlaybackSpeed(value: number) {
-  const rounded = Math.round(value * 100) / 100;
-  return Number.isInteger(rounded) ? `${rounded.toFixed(0)}x` : `${rounded}x`;
-}
 
 function getSleepTimerMinutesFromSliderValue(value: number) {
   const minutes = [0, 5, 10, 15, 20, 30, 45, 60];
@@ -39,34 +27,18 @@ function getSleepTimerMinutesFromSliderValue(value: number) {
 }
 
 const settingsRowTitleClassName = "text-base font-medium text-white";
-const settingsRowValueClassName = "text-base font-medium";
+const settingsRowValueClassName = "text-sm font-bold";
 const topLevelSectionClassName =
-  "player-settings-sweep menu-sweep-hover hover:[--volume-active-color:hsl(0_0%_0%)] hover:[--volume-inactive-color:hsl(0_0%_0%/0.45)] flex flex-col border-b border-border/10 px-4 py-4 group/section transition-colors";
+  "flex flex-col border-b border-border/10 px-4 py-4 transition-colors";
 const optionButtonClassName =
-  "rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors";
+  "rounded-full border px-3 py-1.5 text-xs font-semibold transition-[background-color,border-color,color,opacity,box-shadow]";
 
-function getPlaybackSpeedSliderValue(speed: number) {
-  const closestIndex = PLAYBACK_SPEED_VALUES.reduce((bestIndex, value, index) => {
-    const bestDistance = Math.abs(PLAYBACK_SPEED_VALUES[bestIndex] - speed);
-    const nextDistance = Math.abs(value - speed);
-    return nextDistance < bestDistance ? index : bestIndex;
-  }, 0);
-
-  return PLAYBACK_SPEED_VALUES.length === 1
-    ? 0
-    : closestIndex / (PLAYBACK_SPEED_VALUES.length - 1);
-}
-
-function getPlaybackSpeedFromSliderValue(value: number) {
-  if (PLAYBACK_SPEED_VALUES.length === 1) return PLAYBACK_SPEED_VALUES[0];
-
-  const closestIndex = PLAYBACK_SPEED_VALUES.reduce((bestIndex, _speed, index) => {
-    const currentPosition = index / (PLAYBACK_SPEED_VALUES.length - 1);
-    const bestPosition = bestIndex / (PLAYBACK_SPEED_VALUES.length - 1);
-    return Math.abs(currentPosition - value) < Math.abs(bestPosition - value) ? index : bestIndex;
-  }, 0);
-
-  return PLAYBACK_SPEED_VALUES[closestIndex];
+function getQualityRank(
+  quality: ReturnType<typeof getSupportedAudioQualities>[number] | null | undefined,
+  source: Parameters<typeof getSupportedAudioQualities>[0],
+) {
+  if (!quality) return -1;
+  return getSupportedAudioQualities(source).indexOf(quality);
 }
 
 function SectionTitle({
@@ -82,13 +54,17 @@ function SectionTitle({
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <div className="flex items-center gap-3">
-        <Icon className="w-[18px] h-[18px] text-foreground/55 group-hover/section:!text-black transition-colors" />
-        <span className={`${settingsRowTitleClassName} group-hover/section:!text-black transition-colors`}>{title}</span>
+      <div className="flex min-w-0 items-center gap-3">
+        <Icon className="w-[18px] h-[18px] text-foreground/55 transition-colors" />
+        <span className={`${settingsRowTitleClassName} min-w-0 truncate transition-colors`}>{title}</span>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 shrink-0 items-center gap-2">
         {value ? (
-          <span className={`${settingsRowValueClassName} group-hover/section:!text-black`} style={{ color: `hsl(var(--player-waveform))` }}>
+          <span
+            className={`${settingsRowValueClassName} max-w-[8.6rem] truncate rounded-full border border-white/8 bg-white/[0.04] px-2.5 py-1 text-right leading-none`}
+            style={{ color: `hsl(var(--player-waveform))` }}
+            title={value}
+          >
             {value}
           </span>
         ) : null}
@@ -98,56 +74,27 @@ function SectionTitle({
   );
 }
 
-function SectionToggleRow({
-  checked,
-  label,
-  offLabel = "Off",
-  onCheckedChange,
-  onLabel = "On",
-}: {
-  checked: boolean;
-  label: string;
-  offLabel?: string;
-  onCheckedChange: (next: boolean) => void;
-  onLabel?: string;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-[calc(var(--control-radius)+2px)] border border-white/8 bg-white/[0.03] px-3 py-2.5">
-      <div className="min-w-0">
-        <div className="text-sm font-medium text-white">{label}</div>
-        <div className="text-xs text-white/52">{checked ? onLabel : offLabel}</div>
-      </div>
-      <Switch
-        checked={checked}
-        onCheckedChange={onCheckedChange}
-        className="data-[state=checked]:bg-[hsl(var(--player-waveform))] data-[state=unchecked]:bg-white/20"
-      />
-    </div>
-  );
-}
-
 export function PlayerSettings() {
   const {
     currentTrack,
-    autoplayEnabled,
     crossfadeDuration,
-    normalization,
-    playbackSpeed,
-    preservePitch,
     quality,
     resolvedAudioQuality,
     resolvedAudioQualityLabel,
     resolvedAvailableAudioQualityLabels,
-    setAutoplayEnabled,
     setCrossfadeDuration,
-    setPlaybackSpeed,
-    setPreservePitch,
     setQuality,
     setSleepTimer,
     sleepTimerEndsAt,
-    toggleNormalization,
+    normalizationEnabled,
+    setNormalizationEnabled,
+    preservePitchEnabled,
+    setPreservePitchEnabled,
+    equalizerEnabled,
+    setEqualizerEnabled,
   } = usePlayer();
   const { seekbarStyle } = useSettings();
+  const { language } = useLanguage();
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -175,24 +122,58 @@ export function PlayerSettings() {
     return closest / 60;
   }, [sleepTimerMinutes]);
   const currentTrackSource = currentTrack ? getTrackSource(currentTrack) : null;
-  const currentTrackCapability = useMemo(() => {
-    const derivedCapability = getHighestResolvedAudioQuality(
-      resolvedAvailableAudioQualityLabels,
+  const shouldLimitTrackOptions = currentTrackSource !== "tidal" && currentTrackSource !== "qobuz";
+  const deliveredAudioQuality = useMemo(() => (
+    getAudioQualityTierFromResolvedLabel(
       resolvedAudioQualityLabel,
       currentTrackSource,
+    ) || resolvedAudioQuality || null
+  ), [currentTrackSource, resolvedAudioQuality, resolvedAudioQualityLabel]);
+  const catalogAudioCapability = useMemo(() => {
+    const resolvedCapability = getHighestResolvedAudioQuality(
+      resolvedAvailableAudioQualityLabels,
+      null,
+      currentTrackSource,
     );
+    const catalogCapability = currentTrackSource === "tidal" || currentTrackSource === "qobuz"
+      ? null
+      : currentTrack?.audioQuality || null;
 
-    return derivedCapability || currentTrack?.audioQuality || null;
+    return resolvedCapability || catalogCapability;
   }, [
     currentTrack?.audioQuality,
     currentTrackSource,
-    resolvedAudioQualityLabel,
     resolvedAvailableAudioQualityLabels,
   ]);
   const effectiveRequestedQuality = useMemo(
     () => getEffectivePlaybackQuality(quality, currentTrackSource, currentTrack?.isVideo === true),
     [currentTrack?.isVideo, currentTrackSource, quality],
   );
+  const currentTrackCapability = useMemo(() => {
+    if (!currentTrack || currentTrack.isVideo === true) {
+      return catalogAudioCapability;
+    }
+
+    if (!shouldLimitTrackOptions) {
+      return catalogAudioCapability;
+    }
+
+    const deliveredRank = getQualityRank(deliveredAudioQuality, currentTrackSource);
+    const requestedRank = getQualityRank(effectiveRequestedQuality, currentTrackSource);
+
+    if (deliveredAudioQuality && deliveredRank >= 0 && requestedRank > deliveredRank) {
+      return deliveredAudioQuality;
+    }
+
+    return catalogAudioCapability || deliveredAudioQuality;
+  }, [
+    catalogAudioCapability,
+    currentTrack,
+    currentTrackSource,
+    deliveredAudioQuality,
+    effectiveRequestedQuality,
+    shouldLimitTrackOptions,
+  ]);
   const displayedAudioQuality = resolvedAudioQuality
     || getPlayableAudioQualityForTrack(
       quality,
@@ -201,14 +182,13 @@ export function PlayerSettings() {
       currentTrack?.isVideo === true,
     )
     || effectiveRequestedQuality;
-  const displayedResolvedAudioTier = getAudioQualityTierFromResolvedLabel(
-    resolvedAudioQualityLabel,
-  ) || displayedAudioQuality;
-  const displayedAudioQualityLabel = formatAudioQualityLabel(displayedResolvedAudioTier);
+  const displayedResolvedAudioTier = deliveredAudioQuality || displayedAudioQuality;
+  const displayedAudioQualityLabel = formatAudioQualityLabel(displayedResolvedAudioTier, language, currentTrackSource);
   const audioQualityOptions = useMemo(
-    () => getAudioQualityOptionsForTrack(currentTrackSource, currentTrackCapability),
-    [currentTrackCapability, currentTrackSource],
+    () => getAudioQualityOptionsForSource(currentTrackSource, language),
+    [currentTrackSource, language],
   );
+  const currentTrackCapabilityRank = getQualityRank(currentTrackCapability, currentTrackSource);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -236,62 +216,52 @@ export function PlayerSettings() {
             />
             <div className="flex flex-wrap gap-2">
               {audioQualityOptions.map((option) => {
-                const active = option.value === quality;
+                const active = option.value === displayedResolvedAudioTier;
+                const requested = option.value === effectiveRequestedQuality;
+                const optionRank = option.value === "AUTO"
+                  ? -1
+                  : getQualityRank(option.value, currentTrackSource);
+                const unavailable = shouldLimitTrackOptions
+                  && option.value !== "AUTO"
+                  && currentTrackCapabilityRank >= 0
+                  && optionRank > currentTrackCapabilityRank;
+                const interactiveClass = unavailable
+                  ? ""
+                  : "player-settings-sweep menu-sweep-hover";
+                const stateClass = active
+                  ? "border-[hsl(var(--player-waveform))] bg-[hsl(var(--player-waveform))] text-black shadow-[0_0_0_1px_hsl(var(--player-waveform)/0.35)]"
+                  : unavailable
+                    ? "cursor-not-allowed border-white/5 bg-white/[0.018] text-white/24 opacity-60"
+                    : requested
+                      ? "border-[hsl(var(--player-waveform)/0.45)] bg-white/[0.045] text-white/86 shadow-[inset_0_0_0_1px_hsl(var(--player-waveform)/0.18)]"
+                      : "border-white/10 bg-white/[0.04] text-white/72";
                 return (
                   <button
                     key={option.value}
                     type="button"
-                    className={`${optionButtonClassName} ${
-                      active
-                        ? "border-white/70 bg-white/14 text-white"
-                        : "border-white/10 bg-white/[0.04] text-white/72 hover:bg-white/[0.08] hover:text-white"
-                    }`}
-                    onClick={() => setQuality(option.value)}
+                    disabled={unavailable}
+                    aria-disabled={unavailable}
+                    data-audio-quality-state={active ? "playing" : requested ? "requested" : unavailable ? "unavailable" : "available"}
+                    title={unavailable ? `${option.label} is not available for this stream` : option.label}
+                    className={`${optionButtonClassName} ${interactiveClass} ${stateClass}`}
+                    onClick={() => {
+                      if (!unavailable) {
+                        setQuality(option.value);
+                      }
+                    }}
                   >
-                    {option.label}
+                    <span className="block leading-tight">{option.label}</span>
+                    {option.tag ? (
+                      <span className="mt-0.5 block text-[10px] font-medium leading-tight opacity-70">
+                        {option.tag}
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}
             </div>
-            <div className="space-y-2">
-              <SectionToggleRow
-                checked={normalization}
-                label="Loudness leveling"
-                onCheckedChange={() => toggleNormalization()}
-                onLabel="Balanced playback"
-                offLabel="Full dynamics"
-              />
-            </div>
           </div>
         ) : null}
-
-        <div className={`${topLevelSectionClassName} space-y-4`}>
-          <SectionTitle icon={Gauge} title="Playback" value={formatPlaybackSpeed(playbackSpeed)} />
-          <VolumeBar
-            ariaLabel="Playback speed"
-            ariaValueText={(value) => formatPlaybackSpeed(getPlaybackSpeedFromSliderValue(value))}
-            volume={getPlaybackSpeedSliderValue(playbackSpeed)}
-            onChange={(value) => setPlaybackSpeed(getPlaybackSpeedFromSliderValue(value))}
-            className="w-full h-3 mt-0.5 opacity-90"
-            variant={seekbarStyle}
-          />
-          <div className="space-y-2">
-            <SectionToggleRow
-              checked={autoplayEnabled}
-              label="Autoplay"
-              onCheckedChange={setAutoplayEnabled}
-              onLabel="Play next tracks automatically"
-              offLabel="Stop after the current track"
-            />
-            <SectionToggleRow
-              checked={preservePitch}
-              label="Preserve pitch"
-              onCheckedChange={setPreservePitch}
-              onLabel="Pitch locked"
-              offLabel="Pitch shifts with speed"
-            />
-          </div>
-        </div>
 
         <div className={`${topLevelSectionClassName} pb-3.5`}>
           <SectionTitle icon={Blend} title="Crossfade" value={`${crossfadeDuration}s`} />
@@ -312,7 +282,7 @@ export function PlayerSettings() {
         </div>
 
 
-        <div className="player-settings-sweep menu-sweep-hover hover:[--volume-active-color:hsl(0_0%_0%)] hover:[--volume-inactive-color:hsl(0_0%_0%/0.45)] flex flex-col px-4 py-4 pb-3.5 group/section transition-colors">
+        <div className="flex flex-col px-4 py-4 pb-3.5 transition-colors">
           <SectionTitle
             icon={Moon}
             title="Sleep Timer"

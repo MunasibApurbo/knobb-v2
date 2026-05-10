@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import type { Track } from "@/types/music";
-import SearchPage from "@/pages/main/SearchPage";
+import SearchPage from "@/pages/discovery/SearchPage";
 
 const searchPageMocks = vi.hoisted(() => {
   type SettingsState = {
@@ -263,15 +263,14 @@ describe("SearchPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("renders both artwork overlay actions for the top TIDAL artist result", async () => {
+  it("renders the top TIDAL artist result as an accessible profile row", async () => {
     renderSearchPage("/search?q=girl");
 
     await waitFor(() => {
       expect(screen.getByText("Tidal Artist")).toBeInTheDocument();
     });
 
-    expect(screen.getByRole("button", { name: "Save Tidal Artist" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Play Tidal Artist" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open artist profile for Tidal Artist" })).toBeInTheDocument();
   });
 });
 

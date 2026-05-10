@@ -493,7 +493,7 @@ describe("PlayerProvider playback concurrency", () => {
     expect(toastMocks.showErrorToast).not.toHaveBeenCalledWith("\"First Track\" is unavailable to play right now.");
   });
 
-  it("keeps playback running when a new preference resolves to the same track quality", async () => {
+  it("reloads the active TIDAL stream when the user changes quality, even if the catalog badge looks unchanged", async () => {
     const engine = createEngineMock();
     const getPlaybackSourceWithQuality = vi.fn(async () => ({
       capability: "HIGH" as const,
@@ -536,11 +536,12 @@ describe("PlayerProvider playback concurrency", () => {
       expect(result.current.isPlaying).toBe(true);
     });
 
-    expect(engine.restore).not.toHaveBeenCalled();
-    expect(getPlaybackSourceWithQuality).toHaveBeenCalledTimes(1);
+    expect(engine.restore).toHaveBeenCalledTimes(1);
+    expect(getPlaybackSourceWithQuality).toHaveBeenCalledTimes(2);
+    expect(getPlaybackSourceWithQuality).toHaveBeenLastCalledWith(303, "LOSSLESS");
   });
 
-  it("caps fixed TIDAL requests to the track capability before resolving playback", async () => {
+  it("requests the selected TIDAL quality and records the lower resolved capability honestly", async () => {
     const engine = createEngineMock();
     const getPlaybackSourceWithQuality = vi.fn(async (_tidalId: number, quality: string) => ({
       capability: "HIGH" as const,
@@ -584,17 +585,262 @@ describe("PlayerProvider playback concurrency", () => {
       expect(result.current.resolvedAudioQuality).toBe("HIGH");
     });
 
-    expect(getPlaybackSourceWithQuality).toHaveBeenCalledWith(909, "HIGH");
+    expect(getPlaybackSourceWithQuality).toHaveBeenCalledWith(909, "MAX");
     expect(engine.load).toHaveBeenCalledWith(
       expect.objectContaining({
-        bypassWebAudio: true,
         mediaElementKind: "audio",
         type: "direct",
-        url: "https://example.com/high.mp3",
+        url: "https://example.com/max.mp3",
       }),
       0,
       1,
     );
+  });
+
+  it("retries a direct TIDAL/Qobuz quality switch with a fresh playback url before surfacing an error", async () => {
+    const engine = createEngineMock();
+    const getPlaybackSourceWithQuality = vi.fn(async (_tidalId: number, quality: string) => ({
+      capability: quality === "HI_RES_LOSSLESS" || quality === "MAX" ? "MAX" as const : "HIGH" as const,
+      quality: quality === "HI_RES_LOSSLESS" || quality === "MAX" ? "MAX" as const : "HIGH" as const,
+      source: {
+        type: "direct" as const,
+        url: quality === "HI_RES_LOSSLESS" || quality === "MAX"
+          ? "https://example.com/qobuz-max.flac"
+          : "https://example.com/current-track.mp3",
+      },
+    }));
+
+    engine.restore.mockImplementation(async function restore(source) {
+      await Promise.resolve();
+      if (typeof source?.url === "string" && source.url === "https://example.com/qobuz-max.flac") {
+        throw new Error("Initial direct FLAC handoff failed");
+      }
+      this.paused = false;
+      this.currentTime = 48;
+      this.duration = 180;
+      this.isLoading = false;
+      engine.emit("canplay");
+      engine.emit("play");
+    });
+
+    runtimeModuleMocks.loadAudioEngineModule.mockResolvedValue({
+      getAudioEngine: () => engine,
+    });
+    runtimeModuleMocks.loadMusicApiModule.mockResolvedValue({
+      getPlaybackSourceWithQuality,
+      getVideoPlaybackSource: vi.fn(),
+      invalidateTrackStreamCache: vi.fn(),
+    });
+
+    const { result } = renderHook(() => usePlayer(), { wrapper });
+    const track: Track = {
+      ...buildTrack("track-retry-max", "Retry Max Track", 818),
+      audioQuality: "HIGH",
+    };
+
+    act(() => {
+      result.current.play(track, [track]);
+    });
+
+    await waitFor(() => {
+      expect(result.current.currentTrack?.id).toBe("track-retry-max");
+      expect(result.current.isPlaying).toBe(true);
+      expect(result.current.resolvedAudioQuality).toBe("HIGH");
+    });
+
+    act(() => {
+      result.current.setQuality("MAX");
+    });
+
+    await waitFor(() => {
+      expect(result.current.quality).toBe("MAX");
+      expect(result.current.resolvedAudioQuality).toBe("MAX");
+      expect(result.current.isPlaying).toBe(true);
+    });
+
+    expect(engine.restore).toHaveBeenCalledTimes(2);
+    expect(engine.restore).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        url: "https://example.com/qobuz-max.flac",
+      }),
+      0,
+      1,
+      expect.any(Number),
+    );
+    expect(engine.restore).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        url: expect.stringContaining("https://example.com/qobuz-max.flac"),
+      }),
+      0,
+      1,
+      expect.any(Number),
+    );
+    expect(toastMocks.showErrorToast).not.toHaveBeenCalledWith("Couldn't switch audio quality right now.");
+  });
+
+  it("restarts a direct TIDAL/Qobuz quality switch from the beginning when the hi-res stream rejects resume seeking", async () => {
+    const engine = createEngineMock();
+    const getPlaybackSourceWithQuality = vi.fn(async (_tidalId: number, quality: string) => ({
+      capability: quality === "HI_RES_LOSSLESS" || quality === "MAX" ? "MAX" as const : "HIGH" as const,
+      quality: quality === "HI_RES_LOSSLESS" || quality === "MAX" ? "MAX" as const : "HIGH" as const,
+      source: {
+        type: "direct" as const,
+        url: quality === "HI_RES_LOSSLESS" || quality === "MAX"
+          ? "https://example.com/qobuz-max.flac"
+          : "https://example.com/current-track.mp3",
+      },
+    }));
+
+    engine.restore.mockImplementation(async function restore(source, _replayGain, _peak, startTime = 0) {
+      await Promise.resolve();
+      if (
+        typeof source?.url === "string"
+        && source.url === "https://example.com/qobuz-max.flac"
+        && typeof startTime === "number"
+        && startTime > 0
+      ) {
+        throw new Error("Range resume unsupported for this FLAC stream");
+      }
+      this.paused = false;
+      this.currentTime = typeof startTime === "number" ? startTime : 0;
+      this.duration = 180;
+      this.isLoading = false;
+      engine.emit("canplay");
+      engine.emit("play");
+    });
+
+    runtimeModuleMocks.loadAudioEngineModule.mockResolvedValue({
+      getAudioEngine: () => engine,
+    });
+    runtimeModuleMocks.loadMusicApiModule.mockResolvedValue({
+      getPlaybackSourceWithQuality,
+      getVideoPlaybackSource: vi.fn(),
+      invalidateTrackStreamCache: vi.fn(),
+    });
+
+    const { result } = renderHook(() => usePlayer(), { wrapper });
+    const track: Track = {
+      ...buildTrack("track-resume-restart", "Resume Restart Track", 819),
+      audioQuality: "HIGH",
+    };
+
+    act(() => {
+      result.current.play(track, [track]);
+    });
+
+    await waitFor(() => {
+      expect(result.current.currentTrack?.id).toBe("track-resume-restart");
+      expect(result.current.isPlaying).toBe(true);
+      expect(result.current.resolvedAudioQuality).toBe("HIGH");
+    });
+
+    engine.currentTime = 48;
+
+    act(() => {
+      result.current.setQuality("MAX");
+    });
+
+    await waitFor(() => {
+      expect(result.current.quality).toBe("MAX");
+      expect(result.current.resolvedAudioQuality).toBe("MAX");
+      expect(result.current.isPlaying).toBe(true);
+    });
+
+    expect(engine.restore).toHaveBeenCalledTimes(2);
+    expect(engine.restore).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        url: "https://example.com/qobuz-max.flac",
+      }),
+      0,
+      1,
+      48,
+    );
+    expect(engine.restore).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        url: "https://example.com/qobuz-max.flac",
+      }),
+      0,
+      1,
+      0,
+    );
+    expect(toastMocks.showErrorToast).not.toHaveBeenCalledWith("Couldn't switch audio quality right now.");
+  });
+
+  it("lets the user switch back to a previous TIDAL/Qobuz quality after switching down", async () => {
+    const engine = createEngineMock();
+    const getPlaybackSourceWithQuality = vi.fn(async (_tidalId: number, quality: string) => ({
+      capability: "MAX" as const,
+      quality: quality === "MAX" ? "MAX" as const : quality === "LOSSLESS" ? "LOSSLESS" as const : "HIGH" as const,
+      source: {
+        type: "direct" as const,
+        url: quality === "MAX"
+          ? "https://example.com/track-max.flac"
+          : quality === "LOSSLESS"
+            ? "https://example.com/track-lossless.flac"
+            : "https://example.com/track-high.aac",
+      },
+    }));
+
+    engine.restore.mockImplementation(async function restore(_source, _replayGain, _peak, startTime = 0) {
+      await Promise.resolve();
+      this.paused = false;
+      this.currentTime = typeof startTime === "number" ? startTime : 0;
+      this.duration = 180;
+      this.isLoading = false;
+      engine.emit("canplay");
+      engine.emit("play");
+    });
+
+    runtimeModuleMocks.loadAudioEngineModule.mockResolvedValue({
+      getAudioEngine: () => engine,
+    });
+    runtimeModuleMocks.loadMusicApiModule.mockResolvedValue({
+      getPlaybackSourceWithQuality,
+      getVideoPlaybackSource: vi.fn(),
+      invalidateTrackStreamCache: vi.fn(),
+    });
+
+    const { result } = renderHook(() => usePlayer(), { wrapper });
+    const track: Track = {
+      ...buildTrack("track-switch-back", "Switch Back Track", 820),
+      audioQuality: "MAX",
+    };
+
+    act(() => {
+      result.current.play(track, [track]);
+    });
+
+    await waitFor(() => {
+      expect(result.current.currentTrack?.id).toBe("track-switch-back");
+      expect(result.current.isPlaying).toBe(true);
+    });
+
+    act(() => {
+      result.current.setQuality("LOSSLESS");
+    });
+
+    await waitFor(() => {
+      expect(result.current.quality).toBe("LOSSLESS");
+      expect(result.current.resolvedAudioQuality).toBe("LOSSLESS");
+    });
+
+    act(() => {
+      result.current.setQuality("MAX");
+    });
+
+    await waitFor(() => {
+      expect(result.current.quality).toBe("MAX");
+      expect(result.current.resolvedAudioQuality).toBe("MAX");
+      expect(result.current.isPlaying).toBe(true);
+    });
+
+    expect(getPlaybackSourceWithQuality).toHaveBeenCalledWith(820, "LOSSLESS");
+    expect(getPlaybackSourceWithQuality).toHaveBeenCalledWith(820, "MAX");
+    expect(toastMocks.showErrorToast).not.toHaveBeenCalledWith("Couldn't switch audio quality right now.");
   });
 
   it("ignores a stale quality refresh after the user starts a different track", async () => {
@@ -1206,8 +1452,17 @@ describe("PlayerProvider playback concurrency", () => {
 
   it("falls back to YouTube Music when a resolved TIDAL stream fails to load", async () => {
     const engine = createEngineMock();
-    engine.load.mockImplementationOnce(async () => {
-      throw new Error("Primary media stream failed: a network error occurred (code 2)");
+    engine.load.mockImplementation(async (source) => {
+      if (typeof source?.url === "string" && source.url.includes("tidal-broken")) {
+        throw new Error("Primary media stream failed: a network error occurred (code 2)");
+      }
+
+      await Promise.resolve();
+      engine.isLoading = true;
+      engine.emit("loadstart");
+      engine.duration = 180;
+      engine.isLoading = false;
+      engine.emit("canplay");
     });
 
     const getPlaybackSourceWithQuality = vi.fn(async () => ({
@@ -1277,6 +1532,75 @@ describe("PlayerProvider playback concurrency", () => {
       0,
       1,
     );
+  });
+
+  it("does not downgrade max-quality tidal playback to the YouTube fallback path", async () => {
+    const engine = createEngineMock();
+    const getPlaybackSourceWithQuality = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return {
+        capability: "MAX" as const,
+        quality: "MAX" as const,
+        source: {
+          type: "direct" as const,
+          url: "https://example.com/max-quality.flac",
+        },
+      };
+    });
+
+    runtimeModuleMocks.loadAudioEngineModule.mockResolvedValue({
+      getAudioEngine: () => engine,
+    });
+    runtimeModuleMocks.loadMusicApiModule.mockResolvedValue({
+      getPlaybackSourceWithQuality,
+      getVideoPlaybackSource: vi.fn(),
+      invalidateTrackStreamCache: vi.fn(),
+    });
+    youtubeMusicMocks.searchYoutubeMusicReference.mockResolvedValue({
+      topResult: null,
+      rankedResults: [],
+      tracks: [buildYoutubeTrack("ytm-downgrade", "Downgraded Match", "ytm-downgrade")],
+      videos: [],
+      artists: [],
+      albums: [],
+      playlists: [],
+    });
+    youtubeMusicMocks.getYoutubeMusicPlaybackSource.mockResolvedValue({
+      type: "direct",
+      url: "https://example.com/downgraded-fallback.m4a",
+      audioQualityLabel: "AAC 130 kbps",
+    });
+
+    const { result } = renderHook(() => usePlayer(), { wrapper });
+    const track = buildTrack("tidal-max-track", "Max Track", 818);
+
+    act(() => {
+      result.current.setQuality("MAX");
+    });
+
+    await waitFor(() => {
+      expect(result.current.quality).toBe("MAX");
+    });
+
+    act(() => {
+      result.current.play(track, [track]);
+    });
+
+    await waitFor(() => {
+      expect(engine.load).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "direct",
+          url: "https://example.com/max-quality.flac",
+        }),
+        0,
+        1,
+      );
+      expect(result.current.resolvedAudioQuality).toBe("MAX");
+      expect(result.current.isPlaying).toBe(true);
+    });
+
+    expect(youtubeMusicMocks.searchYoutubeMusicReference).not.toHaveBeenCalled();
+    expect(youtubeMusicMocks.getYoutubeMusicPlaybackSource).not.toHaveBeenCalled();
   });
 
   it("keeps automatic recovery locked to the active playback quality", async () => {

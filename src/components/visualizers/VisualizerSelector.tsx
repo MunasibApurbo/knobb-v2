@@ -7,6 +7,7 @@ type VisualizerSelectorProps = {
   currentTime: number;
   duration: number;
   isPlaying: boolean;
+  playbackSpeed: number;
   trackId: string;
 };
 
@@ -15,6 +16,7 @@ function VisualizerSelectorComponent({
   currentTime,
   duration,
   isPlaying,
+  playbackSpeed,
   trackId,
 }: VisualizerSelectorProps) {
   return (
@@ -24,6 +26,7 @@ function VisualizerSelectorComponent({
           currentTime={currentTime}
           duration={duration}
           isPlaying={isPlaying}
+          playbackSpeed={playbackSpeed}
           trackId={trackId}
         />
       </div>

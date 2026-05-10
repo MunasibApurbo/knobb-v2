@@ -2,7 +2,7 @@ import { forwardRef, type ComponentPropsWithoutRef, type ReactNode } from "react
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-import SettingsPage from "@/pages/utility/SettingsPage";
+import SettingsPage from "@/pages/app/SettingsPage";
 
 const authMocks = vi.hoisted(() => ({
   user: null as { id: string } | null,
@@ -43,6 +43,13 @@ const translations: Record<string, string> = {
   "settings.languageEnglish": "English",
   "settings.languageBangla": "Bangla",
   "settings.streamingQuality": "Streaming quality",
+  "settings.tidalPlaybackProvider": "Playback provider",
+  "settings.tidalPlaybackProviderDescription": "Choose whether HiFi or Qobuz is tried first for catalog playback.",
+  "settings.tidalPlaybackProviderQobuz": "Qobuz first",
+  "settings.tidalPlaybackProviderHifi": "HiFi first",
+  "settings.hifiHost": "HiFi server URL",
+  "settings.hifiHostDescription": "Enter the base URL of your HiFi server. Playback will use it automatically.",
+  "settings.hifiHostBuiltInDescription": "This build already includes its HiFi connection and will use it automatically when HiFi first is selected.",
   "settings.adaptiveStreaming": "Adaptive streaming",
   "settings.adaptiveStreamingDescription": "Automatically adjust playback quality when connection conditions change.",
   "settings.equalizer": "Equalizer",
@@ -219,6 +226,9 @@ vi.mock("@/contexts/SettingsContext", () => ({
     setDynamicCardsEnabled: vi.fn(),
     font: "default",
     setFont: vi.fn(),
+    librarySource: "tidal",
+    tidalPlaybackProvider: "hifi-first",
+    setTidalPlaybackProvider: vi.fn(),
     showLocalFiles: true,
     setShowLocalFiles: vi.fn(),
     libraryItemStyle: "cover",
@@ -344,6 +354,7 @@ vi.mock("sonner", () => ({
 describe("SettingsPage", () => {
   beforeEach(() => {
     authMocks.user = null;
+    vi.unstubAllEnvs();
     navigate.mockReset();
     setCrossfadeDuration.mockReset();
     setPlaybackSpeed.mockReset();
@@ -378,6 +389,20 @@ describe("SettingsPage", () => {
     fireEvent.keyDown(screen.getByRole("slider", { name: "Crossfade" }), { key: "ArrowRight" });
 
     expect(setCrossfadeDuration).toHaveBeenCalledWith(8);
+  });
+
+  it("keeps the audio quality page focused on the qobuz-backed playback controls", () => {
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <SettingsPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /audio quality/i }));
+
+    expect(screen.getByText("Streaming quality")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("http://127.0.0.1:8080")).not.toBeInTheDocument();
+    expect(screen.queryByText("Playback provider")).not.toBeInTheDocument();
   });
 
   it("opens the matching category cards for library and display controls", () => {

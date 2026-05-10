@@ -4,6 +4,8 @@ import type { TrackSource } from "@/lib/utils/librarySources";
 import type { Track } from "@/types/music";
 
 type FixedAudioQuality = Exclude<AudioQuality, "AUTO">;
+type AudioQualitySource = TrackSource | "qobuz";
+
 const FIXED_AUDIO_QUALITY_VALUES: readonly FixedAudioQuality[] = ["LOW", "MEDIUM", "HIGH", "LOSSLESS", "MAX"];
 
 export const AUDIO_QUALITY_VALUES: readonly AudioQuality[] = ["AUTO", "LOW", "MEDIUM", "HIGH", "LOSSLESS", "MAX"];
@@ -23,7 +25,7 @@ const AUDIO_QUALITY_LABELS: Record<AppLanguage, Record<AudioQuality, string>> = 
     MEDIUM: "Normal",
     HIGH: "High",
     LOSSLESS: "Lossless",
-    MAX: "Best",
+    MAX: "Max",
   },
   bn: {
     AUTO: "অটো",
@@ -31,7 +33,24 @@ const AUDIO_QUALITY_LABELS: Record<AppLanguage, Record<AudioQuality, string>> = 
     MEDIUM: "নরমাল",
     HIGH: "হাই",
     LOSSLESS: "লসলেস",
-    MAX: "সেরা",
+    MAX: "ম্যাক্স",
+  },
+};
+
+const SOURCE_AWARE_OPTION_LABELS: Partial<Record<AudioQualitySource, Partial<Record<AudioQuality, string>>>> = {
+  tidal: {
+    AUTO: "Auto (Adaptive)",
+    LOW: "AAC 96kbps",
+    HIGH: "AAC 320kbps",
+    LOSSLESS: "Lossless (16-bit)",
+    MAX: "Hi-Res Lossless (24-bit)",
+  },
+  qobuz: {
+    AUTO: "Auto (Adaptive)",
+    LOW: "AAC 96kbps",
+    HIGH: "AAC 320kbps",
+    LOSSLESS: "Lossless (16-bit)",
+    MAX: "Hi-Res Lossless (24-bit)",
   },
 };
 
@@ -44,29 +63,95 @@ const AUDIO_QUALITY_RECOVERY_ORDER: Record<AudioQuality, FixedAudioQuality[]> = 
   MAX: ["MAX", "LOSSLESS", "HIGH", "MEDIUM", "LOW"],
 };
 
-const AUDIO_QUALITY_TAGS: Record<AudioQuality, string> = {
-  AUTO: "Adaptive",
-  LOW: "96 kbps",
-  MEDIUM: "160 kbps",
-  HIGH: "320 kbps",
-  LOSSLESS: "16-bit",
-  MAX: "24-bit",
+const GENERIC_AUDIO_QUALITY_TAGS: Record<AudioQuality, string> = {
+  AUTO: "Adapts to the best stream the source can deliver",
+  LOW: "Entry quality for limited bandwidth",
+  MEDIUM: "Balanced stream with lower data use",
+  HIGH: "High-quality compressed audio",
+  LOSSLESS: "CD-quality lossless audio",
+  MAX: "Highest quality the source can provide",
+};
+
+const SOURCE_AWARE_TAGS: Partial<Record<AudioQualitySource, Partial<Record<AudioQuality, string>>>> = {
+  "youtube-music": {
+    AUTO: "Uses the strongest YouTube Music stream available",
+    LOW: "About 96 kbps",
+    MEDIUM: "About 160 kbps",
+    HIGH: "Best available YouTube Music stream",
+  },
+  tidal: {
+    AUTO: "Targets the best stream available for each track",
+    LOW: "Low-bitrate fallback stream",
+    HIGH: "AAC 320kbps",
+    LOSSLESS: "CD-quality FLAC, 16-bit / 44.1 kHz",
+    MAX: "Hi-Res FLAC up to 24-bit / 192 kHz",
+  },
+  qobuz: {
+    AUTO: "Targets the best stream available for each track",
+    LOW: "Low-bitrate fallback stream",
+    HIGH: "AAC 320kbps",
+    LOSSLESS: "CD-quality FLAC, 16-bit / 44.1 kHz",
+    MAX: "Hi-Res FLAC up to 24-bit / 192 kHz",
+  },
 };
 
 export function isAudioQuality(value: unknown): value is AudioQuality {
   return typeof value === "string" && AUDIO_QUALITY_VALUES.includes(value as AudioQuality);
 }
 
-export function formatAudioQualityLabel(quality: DisplayAudioQuality, language: AppLanguage = "en") {
+function getAudioQualityTag(
+  quality: AudioQuality,
+  source?: AudioQualitySource | null,
+) {
+  if (source && SOURCE_AWARE_TAGS[source]?.[quality]) {
+    return SOURCE_AWARE_TAGS[source]?.[quality] || GENERIC_AUDIO_QUALITY_TAGS[quality];
+  }
+
+  return GENERIC_AUDIO_QUALITY_TAGS[quality];
+}
+
+function getAudioQualityOptionLabel(
+  quality: AudioQuality,
+  language: AppLanguage = "en",
+  source?: AudioQualitySource | null,
+) {
+  if (source && SOURCE_AWARE_OPTION_LABELS[source]?.[quality]) {
+    return SOURCE_AWARE_OPTION_LABELS[source]?.[quality] || AUDIO_QUALITY_LABELS[language][quality];
+  }
+
+  return AUDIO_QUALITY_LABELS[language][quality];
+}
+
+function getAudioQualityOption(
+  value: AudioQuality,
+  language: AppLanguage = "en",
+  source?: AudioQualitySource | null,
+): AudioQualityOption {
+  return {
+    value,
+    label: getAudioQualityOptionLabel(value, language, source),
+    tag: getAudioQualityTag(value, source),
+  };
+}
+
+export function formatAudioQualityLabel(
+  quality: DisplayAudioQuality,
+  language: AppLanguage = "en",
+  _source?: AudioQualitySource | null,
+) {
   return isAudioQuality(quality) ? AUDIO_QUALITY_LABELS[language][quality] : AUDIO_QUALITY_LABELS[language].HIGH;
 }
 
-export function formatAudioQualityTag(quality: DisplayAudioQuality) {
-  return isAudioQuality(quality) ? AUDIO_QUALITY_TAGS[quality] : AUDIO_QUALITY_TAGS.HIGH;
+export function formatAudioQualityTag(
+  quality: DisplayAudioQuality,
+  source?: AudioQualitySource | null,
+) {
+  return isAudioQuality(quality) ? getAudioQualityTag(quality, source) : getAudioQualityTag("HIGH", source);
 }
 
 export function getAudioQualityTierFromResolvedLabel(
   label: string | null | undefined,
+  _source?: AudioQualitySource | null,
 ): FixedAudioQuality | null {
   if (typeof label !== "string" || !label.trim()) {
     return null;
@@ -97,33 +182,33 @@ export function getAudioQualityTierFromResolvedLabel(
 }
 
 export function getAudioQualityOptions(language: AppLanguage = "en") {
-  return AUDIO_QUALITY_VALUES.map((value) => ({
-    value,
-    label: AUDIO_QUALITY_LABELS[language][value],
-    tag: AUDIO_QUALITY_TAGS[value],
-  }));
+  return AUDIO_QUALITY_VALUES.map((value) => getAudioQualityOption(value, language, null));
 }
 
-export function getSupportedAudioQualities(source: TrackSource | null | undefined): readonly FixedAudioQuality[] {
+export function getSupportedAudioQualities(source: AudioQualitySource | null | undefined): readonly FixedAudioQuality[] {
   if (source === "youtube-music") {
     return ["LOW", "MEDIUM", "HIGH"];
   }
 
-  if (source === "tidal") {
+  if (source === "tidal" || source === "qobuz") {
     return ["LOW", "HIGH", "LOSSLESS", "MAX"];
   }
 
   return ["LOW", "MEDIUM", "HIGH"];
 }
 
-function getAutomaticAudioQualityForSource(source: TrackSource | null | undefined): FixedAudioQuality {
+function getAutomaticAudioQualityForSource(source: AudioQualitySource | null | undefined): FixedAudioQuality {
+  if (source === "tidal" || source === "qobuz") {
+    return "LOSSLESS";
+  }
+
   const supported = getSupportedAudioQualities(source);
   return supported[supported.length - 1] || "HIGH";
 }
 
 export function getEffectiveAudioQualityForSource(
   quality: AudioQuality,
-  source: TrackSource | null | undefined,
+  source: AudioQualitySource | null | undefined,
 ): FixedAudioQuality {
   if (quality === "AUTO") {
     return getAutomaticAudioQualityForSource(source);
@@ -138,7 +223,7 @@ export function getEffectiveAudioQualityForSource(
     return "HIGH";
   }
 
-  if (source === "tidal" && quality === "MEDIUM") {
+  if ((source === "tidal" || source === "qobuz") && quality === "MEDIUM") {
     return "HIGH";
   }
 
@@ -147,11 +232,12 @@ export function getEffectiveAudioQualityForSource(
 
 export function getEffectivePlaybackQuality(
   quality: AudioQuality,
-  source: TrackSource | null | undefined,
+  source: AudioQualitySource | null | undefined,
   isVideo = false,
 ): AudioQuality {
   if (isVideo) {
-    return getAutomaticAudioQualityForSource(source);
+    const supported = getSupportedAudioQualities(source);
+    return supported[supported.length - 1] || "HIGH";
   }
 
   return getEffectiveAudioQualityForSource(quality, source);
@@ -159,7 +245,7 @@ export function getEffectivePlaybackQuality(
 
 export function getPlayableAudioQualityForTrack(
   quality: AudioQuality,
-  source: TrackSource | null | undefined,
+  source: AudioQualitySource | null | undefined,
   capability: AudioQuality | null | undefined,
   isVideo = false,
 ): AudioQuality {
@@ -178,25 +264,20 @@ export function getPlayableAudioQualityForTrack(
   return supported[Math.min(effectiveIndex, capabilityIndex)] || effectiveQuality;
 }
 
-export function getAudioQualityOptionsForSource(source: TrackSource | null | undefined, language: AppLanguage = "en") {
+export function getAudioQualityOptionsForSource(
+  source: AudioQualitySource | null | undefined,
+  language: AppLanguage = "en",
+) {
   return [
-    {
-      value: "AUTO" as const,
-      label: AUDIO_QUALITY_LABELS[language].AUTO,
-      tag: AUDIO_QUALITY_TAGS.AUTO,
-    },
-    ...getSupportedAudioQualities(source).map((value) => ({
-      value,
-      label: AUDIO_QUALITY_LABELS[language][value],
-      tag: AUDIO_QUALITY_TAGS[value],
-    })),
+    getAudioQualityOption("AUTO", language, source),
+    ...getSupportedAudioQualities(source).map((value) => getAudioQualityOption(value, language, source)),
   ];
 }
 
 export function getHighestResolvedAudioQuality(
   labels: string[] | null | undefined,
   fallbackLabel?: string | null,
-  source?: TrackSource | null,
+  source?: AudioQualitySource | null,
 ): FixedAudioQuality | null {
   const supported = getSupportedAudioQualities(source);
   const candidates = [
@@ -224,7 +305,7 @@ export function getHighestResolvedAudioQuality(
 }
 
 export function getAudioQualityOptionsForTrack(
-  source: TrackSource | null | undefined,
+  source: AudioQualitySource | null | undefined,
   capability: AudioQuality | null | undefined,
   language: AppLanguage = "en",
 ) {
@@ -236,16 +317,8 @@ export function getAudioQualityOptionsForTrack(
   const limited = maxIndex >= 0 ? supported.slice(0, maxIndex + 1) : supported;
 
   return [
-    {
-      value: "AUTO" as const,
-      label: AUDIO_QUALITY_LABELS[language].AUTO,
-      tag: AUDIO_QUALITY_TAGS.AUTO,
-    },
-    ...limited.map((value) => ({
-      value,
-      label: AUDIO_QUALITY_LABELS[language][value],
-      tag: AUDIO_QUALITY_TAGS[value],
-    })),
+    getAudioQualityOption("AUTO", language, source),
+    ...limited.map((value) => getAudioQualityOption(value, language, source)),
   ];
 }
 
@@ -255,7 +328,7 @@ export function getRecoveryQualityOrder(quality: AudioQuality) {
 
 export function getRecoveryQualityOrderForSource(
   quality: AudioQuality,
-  source: TrackSource | null | undefined,
+  source: AudioQualitySource | null | undefined,
 ) {
   const supported = getSupportedAudioQualities(source);
   const effectiveQuality = getEffectiveAudioQualityForSource(quality, source);

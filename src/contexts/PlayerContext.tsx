@@ -141,6 +141,18 @@ type WindowWithIdleCallback = Window & typeof globalThis & {
   requestIdleCallback?: (callback: () => void, options?: { timeout?: number }) => number;
 };
 
+type WakeLockSentinelLike = {
+  release: () => Promise<void>;
+  addEventListener?: (type: "release", listener: () => void) => void;
+  removeEventListener?: (type: "release", listener: () => void) => void;
+};
+
+type NavigatorWithWakeLock = Navigator & {
+  wakeLock?: {
+    request?: (type: "screen") => Promise<WakeLockSentinelLike>;
+  };
+};
+
 type TidalPlaybackResolution =
   | {
       quality: AudioQuality | null;
@@ -406,6 +418,42 @@ function getCompatiblePlaybackFallbackSource(source: AudioPlaybackSource | null)
   };
 }
 
+function getPlaybackRetrySources(source: AudioPlaybackSource | null | undefined) {
+  if (!source) {
+    return [] as AudioPlaybackSource[];
+  }
+
+  const candidates: AudioPlaybackSource[] = [source];
+  if (source.type !== "direct" || !source.url) {
+    return candidates;
+  }
+
+  const cacheBustedUrl = appendPlaybackCacheBust(source.url);
+  if (cacheBustedUrl !== source.url) {
+    candidates.push({
+      ...source,
+      url: cacheBustedUrl,
+    });
+
+    if (source.bypassWebAudio === true) {
+      candidates.push({
+        ...source,
+        bypassWebAudio: false,
+        url: cacheBustedUrl,
+      });
+    }
+  } else if (source.bypassWebAudio === true) {
+    candidates.push({
+      ...source,
+      bypassWebAudio: false,
+    });
+  }
+
+  return candidates.filter((candidate, index, list) => (
+    list.findIndex((item) => item.url === candidate.url && item.type === candidate.type && item.bypassWebAudio === candidate.bypassWebAudio) === index
+  ));
+}
+
 function getResolvedVideoQualityFromSource(source: AudioPlaybackSource | null | undefined) {
   return formatResolvedVideoQuality(source?.videoHeight);
 }
@@ -558,6 +606,11 @@ function getRequestedAudioQualityForTrack(track: Track, quality: AudioQuality) {
     return quality;
   }
 
+  const source = getTrackSource(track);
+  if (source === "tidal") {
+    return quality;
+  }
+
   const capability = toTrackAudioQuality(track.audioQuality) || null;
   if (!capability) {
     return quality;
@@ -565,14 +618,75 @@ function getRequestedAudioQualityForTrack(track: Track, quality: AudioQuality) {
 
   return getPlayableAudioQualityForTrack(
     quality,
-    getTrackSource(track),
+    source,
     capability,
     false,
   );
 }
 
+function shouldAllowYoutubeMusicFallbackForRequestedQuality(
+  track: Track,
+  requestedAudioQuality: AudioQuality,
+) {
+  if (track.isVideo === true) {
+    return true;
+  }
+
+  return requestedAudioQuality === "LOW"
+    || requestedAudioQuality === "MEDIUM"
+    || requestedAudioQuality === "HIGH";
+}
+
+function shouldReloadTrackForQualityChange(
+  track: Track | null,
+  previousQuality: AudioQuality,
+  nextQuality: AudioQuality,
+  currentResolvedQuality: AudioQuality | null,
+  nextResolvedQuality: AudioQuality | null,
+) {
+  if (!track) {
+    return false;
+  }
+
+  if (track.isVideo === true) {
+    return previousQuality !== nextQuality;
+  }
+
+  const source = getTrackSource(track);
+  if (source === "tidal") {
+    return previousQuality !== nextQuality;
+  }
+
+  return currentResolvedQuality !== nextResolvedQuality;
+}
+
+function getAudioQualityRank(quality: Track["audioQuality"] | null | undefined) {
+  switch (quality) {
+    case "LOW":
+      return 0;
+    case "MEDIUM":
+      return 1;
+    case "HIGH":
+      return 2;
+    case "LOSSLESS":
+      return 3;
+    case "MAX":
+      return 4;
+    default:
+      return -1;
+  }
+}
+
 function applyTrackAudioCapability(track: Track, capability: Track["audioQuality"] | null): Track {
   if (!capability) return track;
+  const source = getTrackSource(track);
+  if (source === "tidal" || source === "qobuz") {
+    const existingRank = getAudioQualityRank(track.audioQuality);
+    const nextRank = getAudioQualityRank(capability);
+    if (existingRank > nextRank) {
+      return track;
+    }
+  }
   return track.audioQuality === capability
     ? track
     : {
@@ -2105,12 +2219,29 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             : res.source;
           url = playbackSource.url;
           type = playbackSource.type;
+          resolvedAvailableAudioQualityLabels = Array.isArray(playbackSource.availableAudioQualityLabels)
+            ? playbackSource.availableAudioQualityLabels.filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+            : [];
+          resolvedAudioQualityLabel = typeof playbackSource.audioQualityLabel === "string"
+            ? playbackSource.audioQualityLabel
+            : null;
           resolvedAudioQuality = getEffectivePlaybackQuality(requestedAudioQuality, "tidal", track.isVideo === true);
           if (track.isVideo === true) {
             resolvedAudioQuality = toTrackAudioQuality(track.audioQuality) || resolvedAudioQuality;
           }
+          const verifiedResolvedAudioQuality = track.isVideo !== true
+            ? getAudioQualityTierFromResolvedLabel(resolvedAudioQualityLabel, "qobuz")
+              || getHighestResolvedAudioQuality(
+                resolvedAvailableAudioQualityLabels,
+                resolvedAudioQualityLabel,
+                "qobuz",
+              )
+            : null;
+          if (verifiedResolvedAudioQuality) {
+            resolvedAudioQuality = verifiedResolvedAudioQuality;
+          }
           if (track.isVideo !== true) {
-            capability = toTrackAudioQuality(res.capability) || null;
+            capability = toTrackAudioQuality(res.capability) || verifiedResolvedAudioQuality || null;
           }
           track.streamUrl = playbackSource.url;
           track.streamUrls = {
@@ -2170,7 +2301,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           musicApi.invalidateTrackStreamCache(tidalId);
         }
         const tidalResolutionPromise = resolveTidalPrimary();
-        const fallbackResolutionPromise = resolveYoutubeMusicFallback().catch(() => null);
+        const fallbackResolutionPromise = shouldAllowYoutubeMusicFallbackForRequestedQuality(track, requestedAudioQuality)
+          ? resolveYoutubeMusicFallback().catch(() => null)
+          : Promise.resolve(null);
         if (shouldPreferFallback) {
           const resolvedFallback = await fallbackResolutionPromise;
           if (resolvedFallback) {
@@ -2243,7 +2376,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           ...(audioUrl ? { audioUrl } : {}),
           ...(resolvedAvailableAudioQualityLabels.length > 0 ? { availableAudioQualityLabels: resolvedAvailableAudioQualityLabels } : {}),
           ...(resolvedAudioQualityLabel ? { audioQualityLabel: resolvedAudioQualityLabel } : {}),
-          ...(source === "tidal" && type === "direct" ? { bypassWebAudio: true } : {}),
           ...(fallbackUrl ? { fallbackUrl } : {}),
           ...(typeof fallbackVideoHeight === "number" ? { fallbackVideoHeight } : {}),
           mediaElementKind: track.isVideo === true ? "video" as const : "audio" as const,
@@ -2836,7 +2968,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         };
 
         try {
-          return await attemptPlayback(source);
+          const retrySources = getPlaybackRetrySources(source);
+          for (const [index, playbackSource] of retrySources.entries()) {
+            try {
+              const started = await attemptPlayback(playbackSource);
+              if (started) {
+                return started;
+              }
+            } catch (error) {
+              if (index === retrySources.length - 1) {
+                throw error;
+              }
+            }
+          }
+
+          return false;
         } catch (error) {
           const fallbackSource = getCompatiblePlaybackFallbackSource(source);
           if (!fallbackSource) {
@@ -3039,12 +3185,43 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        await engine.restore(
-          source,
-          track.replayGain || 0,
-          track.peak || 1,
-          resumeTime,
-        );
+        const retrySources = getPlaybackRetrySources(source);
+        let restored = false;
+        let lastRestoreError: unknown = null;
+
+        for (const playbackSource of retrySources) {
+          try {
+            await engine.restore(
+              playbackSource,
+              track.replayGain || 0,
+              track.peak || 1,
+              resumeTime,
+            );
+            restored = true;
+            break;
+          } catch (error) {
+            lastRestoreError = error;
+
+            if (resumeTime > 0) {
+              try {
+                await engine.restore(
+                  playbackSource,
+                  track.replayGain || 0,
+                  track.peak || 1,
+                  0,
+                );
+                restored = true;
+                break;
+              } catch (restartError) {
+                lastRestoreError = restartError;
+              }
+            }
+          }
+        }
+
+        if (!restored) {
+          throw lastRestoreError || new Error("Playback restore failed during quality switch");
+        }
 
         if (!isPlaybackAttemptCurrent(playbackAttempt) || stateRef.current.currentTrack?.id !== track.id) {
           return;
@@ -3246,6 +3423,58 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (!engineRef.current) return;
     engineRef.current.setPreservePitch(state.preservePitch);
   }, [engineReadyVersion, state.preservePitch]);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || typeof document === "undefined") return undefined;
+    const wakeLock = (navigator as NavigatorWithWakeLock).wakeLock;
+    if (!wakeLock?.request) return undefined;
+
+    let cancelled = false;
+    let sentinel: WakeLockSentinelLike | null = null;
+
+    const releaseWakeLock = () => {
+      const currentSentinel = sentinel;
+      sentinel = null;
+      if (currentSentinel) {
+        void currentSentinel.release().catch(() => undefined);
+      }
+    };
+
+    const requestWakeLock = async () => {
+      if (cancelled || !stateRef.current.isPlaying || !stateRef.current.currentTrack || document.visibilityState !== "visible") {
+        return;
+      }
+
+      try {
+        sentinel = await wakeLock.request!("screen");
+        sentinel.addEventListener?.("release", () => {
+          sentinel = null;
+        });
+      } catch {
+        // Wake Lock is best-effort; Media Session and hidden-tab timers still keep the player recoverable.
+      }
+    };
+
+    if (state.isPlaying && state.currentTrack) {
+      void requestWakeLock();
+    } else {
+      releaseWakeLock();
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible" && stateRef.current.isPlaying) {
+        void requestWakeLock();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      releaseWakeLock();
+    };
+  }, [state.currentTrack, state.isPlaying]);
 
 
   useEffect(() => {
@@ -4480,7 +4709,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           currentTrack.isVideo === true,
         )
       : null;
-    const shouldReloadCurrentTrack = Boolean(currentTrack && currentResolvedQuality !== nextResolvedQuality);
+    const shouldReloadCurrentTrack = shouldReloadTrackForQualityChange(
+      currentTrack,
+      previousQuality,
+      quality,
+      currentResolvedQuality,
+      nextResolvedQuality,
+    );
 
     persistAudioQuality(quality);
     persistAutoQualityEnabled(quality === "AUTO");
@@ -4489,8 +4724,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       autoQualityEnabled: quality === "AUTO",
       quality,
       resolvedAudioQuality: shouldReloadCurrentTrack ? prev.resolvedAudioQuality : nextResolvedQuality,
-      resolvedAvailableAudioQualityLabels: shouldReloadCurrentTrack ? [] : prev.resolvedAvailableAudioQualityLabels,
-      resolvedAudioQualityLabel: shouldReloadCurrentTrack ? null : prev.resolvedAudioQualityLabel,
+      resolvedAvailableAudioQualityLabels: prev.resolvedAvailableAudioQualityLabels,
+      resolvedAudioQualityLabel: prev.resolvedAudioQualityLabel,
       isLoading: shouldReloadCurrentTrack ? true : prev.isLoading,
     }));
 
@@ -4501,7 +4736,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const setAutoQualityEnabled = useCallback((enabled: boolean) => {
     const currentQuality = stateRef.current.quality;
-    const nextQuality = enabled ? "AUTO" : currentQuality === "AUTO" ? "HIGH" : currentQuality;
+    const nextQuality = enabled ? "AUTO" : currentQuality === "AUTO" ? "LOSSLESS" : currentQuality;
     persistAutoQualityEnabled(enabled);
     persistAudioQuality(nextQuality);
     setState((prev) => ({

@@ -69,6 +69,8 @@ type ArtistPageSnapshot = {
   topTracks: Track[];
 };
 
+const ARTIST_PAGE_CACHE_VERSION = 2;
+
 function getReleaseType(album: TidalAlbum): "ALBUM" | "EP" | "SINGLE" | "UNKNOWN" {
   if (album.type === "ALBUM" || album.type === "EP" || album.type === "SINGLE") {
     return album.type;
@@ -78,6 +80,11 @@ function getReleaseType(album: TidalAlbum): "ALBUM" | "EP" | "SINGLE" | "UNKNOWN
   if (trackCount <= 1) return "SINGLE";
   if (trackCount > 1 && trackCount <= 6) return "EP";
   if (trackCount > 6) return "ALBUM";
+
+  const normalizedTitle = album.title.trim().toLowerCase();
+  if (/\b(single)\b/.test(normalizedTitle)) return "SINGLE";
+  if (/\b(ep)\b/.test(normalizedTitle)) return "EP";
+  if (album.cover && album.cover !== "/placeholder.svg") return "ALBUM";
   return "UNKNOWN";
 }
 
@@ -120,7 +127,7 @@ function createEmptySnapshot(): ArtistPageSnapshot {
 
 function getArtistPageRequestKey({ artistName, id }: UseArtistPageDataOptions) {
   const normalizedName = artistName.trim().toLowerCase();
-  return id ? `id:${id}` : `name:${normalizedName}`;
+  return id ? `v${ARTIST_PAGE_CACHE_VERSION}:id:${id}` : `v${ARTIST_PAGE_CACHE_VERSION}:name:${normalizedName}`;
 }
 
 function parseArtistId(id?: string) {

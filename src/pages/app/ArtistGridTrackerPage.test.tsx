@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 
-import ArtistGridTrackerPage from "@/pages/utility/ArtistGridTrackerPage";
+import ArtistGridTrackerPage from "@/pages/app/ArtistGridTrackerPage";
 
 const navigate = vi.fn();
 const setSearchParams = vi.fn();

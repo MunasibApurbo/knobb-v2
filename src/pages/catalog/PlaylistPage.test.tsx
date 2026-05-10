@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
-import PlaylistPage from "@/pages/music/PlaylistPage";
+import PlaylistPage from "@/pages/catalog/PlaylistPage";
 
 const playlistPageMocks = vi.hoisted(() => ({
   getPlaylistWithTracks: vi.fn(() => new Promise(() => undefined)),

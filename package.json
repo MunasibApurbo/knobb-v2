@@ -11,10 +11,8 @@
   },
   "scripts": {
     "dev": "vite",
-    "dev:backup": "node scripts/dev-from-deploy-backup.mjs",
     "prebuild": "node scripts/prepare-youtube-protobuf-cjs.mjs",
     "build": "vite build",
-    "build:backup": "node scripts/build-from-deploy-backup.mjs",
     "build:dev": "vite build --mode development",
     "deploy:check": "node scripts/launch-deploy-report.mjs",
     "lint": "eslint .",

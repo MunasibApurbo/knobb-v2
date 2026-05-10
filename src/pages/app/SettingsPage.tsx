@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, Database, Download, ExternalLink, Globe, HardDrive, Languages, Library, Loader2, Monitor, Music2, Play, Search, Shield, User, X, type LucideIcon } from "@/lib/icons/lucide-wrapper";
 import { toast } from "sonner";
@@ -37,9 +39,9 @@ import { AudioQuality } from "@/contexts/player/playerTypes";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
-import { type AudioQualityOption, getAudioQualityOptions } from "@/lib/audio/audioQuality";
-import { clearMusicApiCache } from "@/lib/api/musicApi";
+import { type AudioQualityOption, getAudioQualityOptions, getAudioQualityOptionsForSource } from "@/lib/audio/audioQuality";
 import { cn } from "@/lib/utils/utils";
+
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -255,6 +257,57 @@ function SelectControl({
   );
 }
 
+function QualityButtonGroup({
+  value,
+  onChange,
+  options,
+}: {
+  value: AudioQuality;
+  onChange: (value: AudioQuality) => void;
+  options: AudioQualityOption[];
+}) {
+  return (
+    <div className="flex flex-wrap gap-2.5">
+      {options.map((option) => {
+        const isActive = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            onClick={() => onChange(option.value as AudioQuality)}
+            className={cn(
+              "relative flex items-center justify-center rounded-full border px-4 py-2 text-xs font-bold tracking-tight transition-all duration-300 active:scale-[0.96]",
+              isActive
+                ? "border-transparent bg-white text-black shadow-[0_8px_20px_rgba(255,255,255,0.12)]"
+                : "border-white/12 bg-white/[0.02] text-white/68 hover:border-white/24 hover:bg-white/[0.06] hover:text-white"
+            )}
+          >
+            {isActive && (
+              <motion.div
+                layoutId="quality-active-pill"
+                className="absolute inset-0 z-[-1] rounded-full bg-white"
+                transition={{ type: "spring", bounce: 0.25, duration: 0.5 }}
+              />
+            )}
+            <span className="relative z-10 flex flex-col items-center gap-0.5">
+              <span className="truncate">{option.label}</span>
+              {option.tag ? (
+                <span className={cn(
+                  "text-[10px] font-medium tracking-normal",
+                  isActive ? "text-black/60" : "text-white/44",
+                )}>
+                  {option.tag}
+                </span>
+              ) : null}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+
 function ToggleControl({
   checked,
   onCheckedChange,
@@ -278,14 +331,16 @@ function TextInputControl({
   value,
   onChange,
   placeholder,
+  type = "text",
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  type?: "text" | "password" | "url";
 }) {
   return (
     <Input
-      type="text"
+      type={type}
       value={value}
       onChange={(event) => onChange(event.target.value)}
       placeholder={placeholder}
@@ -389,6 +444,7 @@ function RangeValueControl({
   onChange,
   min,
   max,
+  step,
   ariaLabel,
   formatValue,
 }: {
@@ -396,21 +452,37 @@ function RangeValueControl({
   onChange: (value: number) => void;
   min: number;
   max: number;
+  step?: number;
   ariaLabel: string;
   formatValue: (value: number) => string;
 }) {
-  const clampedValue = Math.min(Math.max(Math.round(value), min), max);
+  const clampedValue = Math.min(Math.max(value, min), max);
   const normalizedValue = max === min ? 0 : (clampedValue - min) / (max - min);
+
+  const handleValueChange = (nextNormalized: number) => {
+    let nextValue = min + nextNormalized * (max - min);
+    if (step) {
+      nextValue = Math.round(nextValue / step) * step;
+    }
+    onChange(nextValue);
+  };
 
   return (
     <div className="flex w-full items-center gap-3 sm:w-[320px]">
-      <div className="flex-1 rounded-full border border-white/10 bg-white/[0.03] px-3 py-2">
+      <div className="flex-1 rounded-[var(--settings-control-radius)] border border-white/10 bg-white/[0.03] px-3 py-2">
         <VolumeBar
           volume={normalizedValue}
-          onChange={(nextValue) => onChange(Math.round(min + nextValue * (max - min)))}
+          onChange={handleValueChange}
           ariaLabel={ariaLabel}
-          ariaValueText={(nextValue) => formatValue(Math.round(min + nextValue * (max - min)))}
+          ariaValueText={(nextNormalized) => {
+            let nextValue = min + nextNormalized * (max - min);
+            if (step) {
+              nextValue = Math.round(nextValue / step) * step;
+            }
+            return formatValue(nextValue);
+          }}
           className="h-3 w-full opacity-95"
+          variant="visualizer"
         />
       </div>
       <div className="flex min-w-[72px] items-center justify-center rounded-[var(--settings-control-radius)] border border-white/10 bg-white/[0.04] px-3 py-2 text-sm font-semibold text-white/82">
@@ -419,7 +491,6 @@ function RangeValueControl({
     </div>
   );
 }
-
 const SETTINGS_ACTION_BUTTON_CLASS =
   "settings-action-button website-form-control menu-sweep-hover h-11 w-full justify-center rounded-[var(--settings-control-radius)] border-white/12 bg-white/[0.03] px-5 text-sm font-semibold text-foreground hover:bg-white/[0.05] hover:text-black focus-visible:text-black focus:ring-0 focus:ring-offset-0 sm:w-auto";
 const SETTINGS_DESTRUCTIVE_BUTTON_CLASS =
@@ -438,6 +509,7 @@ export default function SettingsPage() {
   const {
     dynamicCardsEnabled,
     setDynamicCardsEnabled,
+    librarySource,
     font,
     setFont,
     showLocalFiles,
@@ -514,6 +586,10 @@ export default function SettingsPage() {
     setDynamicBackdropIntensity,
     showLockScreenArtwork,
     setShowLockScreenArtwork,
+    textScale,
+    setTextScale,
+    uiScale,
+    setUiScale,
   } = useSettings();
 
   const { localFiles, totalBytes } = useLocalFiles();
@@ -565,9 +641,10 @@ export default function SettingsPage() {
   const [deleteAccountPassword, setDeleteAccountPassword] = useState("");
   const settingsSearchInputRef = useRef<HTMLInputElement | null>(null);
   const qualityOptions = useMemo<AudioQualityOption[]>(
-    () => getAudioQualityOptions(language),
-    [language],
+    () => getAudioQualityOptionsForSource(librarySource, language),
+    [librarySource, language],
   );
+
   const bulkDownloadMethodOptions = useMemo(() => [
     { value: "individual-files", label: t("settings.bulkDownloadMethodFiles") },
     { value: "zip-archive", label: t("settings.bulkDownloadMethodZip") },
@@ -1607,19 +1684,21 @@ export default function SettingsPage() {
               {audioQualitySectionTitleMatch || streamingQualityRowMatch ? (
                 <Row
                   title={t("settings.streamingQuality")}
+                  description="Pick the quality ceiling you want Knobb to request. The labels now reflect the actual source: compressed, CD-quality lossless, or the highest Hi-Res tier the track can supply."
                   action={
-                    <SelectControl
+                    <QualityButtonGroup
                       value={quality}
-                      onChange={(value) => setQuality(value as AudioQuality)}
+                      onChange={(value) => setQuality(value)}
                       options={qualityOptions}
                     />
                   }
                 />
               ) : null}
+
               {audioQualitySectionTitleMatch || adaptiveStreamingRowMatch ? (
                 <Row
                   title={t("settings.adaptiveStreaming")}
-                  description={t("settings.adaptiveStreamingDescription")}
+                  description="Auto follows the best stream available for the current source. Turn it off if you want Knobb to keep asking for the exact tier you selected first."
                   action={<ToggleControl checked={autoQualityEnabled} onCheckedChange={setAutoQualityEnabled} />}
                 />
               ) : null}
@@ -1641,14 +1720,14 @@ export default function SettingsPage() {
               {audioQualitySectionTitleMatch || monoAudioRowMatch ? (
                 <Row
                   title={t("settings.monoAudio")}
-                  description={t("settings.monoAudioDescription")}
+                  description="Fold stereo into one centered signal. Useful for single-speaker listening or if you want perfectly matched left and right output."
                   action={<ToggleControl checked={monoAudioEnabled} onCheckedChange={setMonoAudioEnabled} />}
                 />
               ) : null}
               {audioQualitySectionTitleMatch || loudnessRowMatch ? (
                 <Row
                   title={t("settings.volumeNormalization")}
-                  description={t("settings.volumeNormalizationDescription")}
+                  description="Uses a gentle dynamics compressor to tame big volume jumps. This smooths playback, but it is not true loudness normalization and it will slightly change the punch of the mix."
                   action={<ToggleControl checked={normalization} onCheckedChange={() => toggleNormalization()} />}
                 />
               ) : null}
@@ -1680,20 +1759,21 @@ export default function SettingsPage() {
               {playbackSectionTitleMatch || pitchRowMatch ? (
                 <Row
                   title={t("settings.preservePitch")}
-                  description={t("settings.preservePitchDescription")}
+                  description="Keep voices and instruments at their original pitch when playback speed changes. Turn it off only if you want speed changes to sound fully natural and tape-like."
                   action={<ToggleControl checked={preservePitch} onCheckedChange={setPreservePitch} />}
                 />
               ) : null}
               {playbackSectionTitleMatch || crossfadeRowMatch ? (
                 <Row
                   title={t("settings.crossfade")}
-                  description={t("settings.crossfadeDescription")}
+                  description="Overlap the end of one song with the start of the next. Longer fades feel smoother, but they can blur sharp intros, outros, and dramatic pauses."
                   action={
                     <RangeValueControl
                       value={crossfadeDuration}
                       onChange={setCrossfadeDuration}
                       min={0}
                       max={20}
+                      step={1}
                       ariaLabel={t("settings.crossfade")}
                       formatValue={(value) => value === 0 ? t("settings.optionOff") : `${value}s`}
                     />
@@ -1762,47 +1842,83 @@ export default function SettingsPage() {
                         onChange={(value) => setFont(value as typeof font)}
                         options={[
                           { value: "System Default", label: t("settings.fontDefault") },
-                          { value: "Space Grotesk", label: t("settings.fontGrotesk") },
-                          { value: "Inter", label: t("settings.fontInter") },
-                          { value: "Poppins", label: t("settings.fontPoppins") },
-                          { value: "Nunito", label: t("settings.fontNunito") },
-                          { value: "Roboto", label: "Roboto" },
-                          { value: "Outfit", label: "Outfit" },
-                          { value: "JetBrains Mono", label: "JetBrains Mono" },
-                          { value: "Manrope", label: "Manrope" },
-                          { value: "Plus Jakarta Sans", label: "Plus Jakarta Sans" },
+                          { value: "Afacad", label: "Afacad" },
+                          { value: "Archivo", label: "Archivo" },
+                          { value: "Be Vietnam Pro", label: "Be Vietnam Pro" },
+                          { value: "Cabin", label: "Cabin" },
+                          { value: "Comfortaa", label: "Comfortaa" },
                           { value: "DM Sans", label: "DM Sans" },
-                          { value: "Work Sans", label: "Work Sans" },
+                          { value: "Dosis", label: "Dosis" },
+                          { value: "Figtree", label: "Figtree" },
                           { value: "Fira Sans", label: "Fira Sans" },
-                          { value: "Montserrat", label: "Montserrat" },
+                          { value: "Host Grotesk", label: "Host Grotesk" },
+                          { value: "IBM Plex Sans", label: "IBM Plex Sans" },
+                          { value: "Instrument Sans", label: "Instrument Sans" },
+                          { value: "Inter", label: t("settings.fontInter") },
+                          { value: "JetBrains Mono", label: "JetBrains Mono" },
+                          { value: "Josefin Sans", label: "Josefin Sans" },
+                          { value: "Kanit", label: "Kanit" },
+                          { value: "Karla", label: "Karla" },
                           { value: "Lato", label: "Lato" },
-                          { value: "Oswald", label: "Oswald" },
-                          { value: "Raleway", label: "Raleway" },
-                          { value: "Playfair Display", label: "Playfair Display" },
-                          { value: "Merriweather", label: "Merriweather" },
-                          { value: "Quicksand", label: "Quicksand" },
-                          { value: "Syne", label: "Syne" },
                           { value: "Lexend", label: "Lexend" },
+                          { value: "Lora", label: "Lora" },
+                          { value: "Manrope", label: "Manrope" },
+                          { value: "Merriweather", label: "Merriweather" },
+                          { value: "Montserrat", label: "Montserrat" },
+                          { value: "Nunito", label: t("settings.fontNunito") },
+                          { value: "Onest", label: "Onest" },
+                          { value: "Open Sans", label: "Open Sans" },
+                          { value: "Oswald", label: "Oswald" },
+                          { value: "Outfit", label: "Outfit" },
+                          { value: "Playfair Display", label: "Playfair Display" },
+                          { value: "Plus Jakarta Sans", label: "Plus Jakarta Sans" },
+                          { value: "Poppins", label: t("settings.fontPoppins") },
+                          { value: "Public Sans", label: "Public Sans" },
+                          { value: "Quicksand", label: "Quicksand" },
+                          { value: "Raleway", label: "Raleway" },
+                          { value: "Roboto", label: "Roboto" },
+                          { value: "Rubik", label: "Rubik" },
+                          { value: "Schibsted Grotesk", label: "Schibsted Grotesk" },
+                          { value: "Sora", label: "Sora" },
+                          { value: "Source Sans 3", label: "Source Sans 3" },
+                          { value: "Space Grotesk", label: t("settings.fontGrotesk") },
+                          { value: "Syne", label: "Syne" },
+                          { value: "Ubuntu", label: "Ubuntu" },
+                          { value: "Unbounded", label: "Unbounded" },
+                          { value: "Urbanist", label: "Urbanist" },
+                          { value: "Work Sans", label: "Work Sans" },
                         ]}
                       />
                     }
                   />
                   <Row
                     title="Text Scale"
-                    description="Adjust the size of the interface text."
+                    description="Adjust the size of the interface text for better readability."
                     action={
-                      <div className="flex w-[160px] items-center gap-3">
-                        <span className="text-xs font-medium text-muted-foreground w-8 text-right">{Math.round(textScale * 100)}%</span>
-                        <input
-                          type="range"
-                          min="0.75"
-                          max="1.5"
-                          step="0.05"
-                          value={textScale}
-                          onChange={(e) => setTextScale(Number(e.target.value))}
-                          className="flex-1 accent-white"
-                        />
-                      </div>
+                      <RangeValueControl
+                        value={textScale}
+                        onChange={setTextScale}
+                        min={0.75}
+                        max={1.5}
+                        step={0.05}
+                        ariaLabel="Text Scale"
+                        formatValue={(v) => `${Math.round(v * 100)}%`}
+                      />
+                    }
+                  />
+                  <Row
+                    title="UI Scale"
+                    description="Scale the overall interface layout, including padding and gaps."
+                    action={
+                      <RangeValueControl
+                        value={uiScale}
+                        onChange={setUiScale}
+                        min={0.75}
+                        max={1.25}
+                        step={0.05}
+                        ariaLabel="UI Scale"
+                        formatValue={(v) => `${Math.round(v * 100)}%`}
+                      />
                     }
                   />
                 </>

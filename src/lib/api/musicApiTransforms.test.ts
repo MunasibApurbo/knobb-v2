@@ -119,7 +119,7 @@ describe("qualityAttempts", () => {
   });
 
   it("allows fallback only when auto quality is selected", () => {
-    expect(qualityAttempts("AUTO")).toEqual(["HI_RES_LOSSLESS", "LOSSLESS", "HIGH", "LOW"]);
+    expect(qualityAttempts("AUTO")).toEqual(["LOSSLESS", "HIGH", "LOW"]);
   });
 });
 

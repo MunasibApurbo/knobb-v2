@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
-import HomePage from "@/pages/main/HomePage";
+import HomePage from "@/pages/discovery/HomePage";
 import type { Track } from "@/types/music";
 
 const indexPageMocks = vi.hoisted(() => ({

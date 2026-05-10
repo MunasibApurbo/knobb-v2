@@ -118,7 +118,7 @@ export function ArtistContextMenu({
     if (isSaving) return;
 
     if (resolvedArtistSource !== "tidal") {
-      toast.error("Saving favorite artists is currently available for TIDAL artists only");
+      toast.error("Saving favorite artists is currently available for catalog artists only");
       return;
     }
 

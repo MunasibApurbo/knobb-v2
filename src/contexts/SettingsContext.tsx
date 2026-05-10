@@ -10,12 +10,18 @@ import {
     getMediaCardSizePreset,
     type MediaCardSize,
 } from "@/lib/ui/mediaCardSizing";
-import { ensureGoogleFontLoaded } from "@/lib/ui/fontLoader";
 import { DEFAULT_LIBRARY_SOURCE, isLibrarySource, type LibrarySource } from "@/lib/utils/librarySources";
+import { ensureGoogleFontLoaded } from "@/lib/ui/fontLoader";
 import { loadProfilePreferences, persistProfilePreferences } from "@/lib/profile/profilePreferences";
+import {
+    DEFAULT_TIDAL_PLAYBACK_PROVIDER,
+    isTidalPlaybackProviderPreference,
+    TIDAL_PLAYBACK_PROVIDER_STORAGE_KEY,
+    type TidalPlaybackProviderPreference,
+} from "@/lib/api/tidalPlaybackProviderPreference";
 
 export type Theme = "default" | "midnight" | "forest" | "crimson" | "ocean" | "amber" | "noir" | "amoled";
-type Font = "System Default" | "Inter" | "Roboto" | "Outfit" | "JetBrains Mono" | "Poppins" | "Nunito" | "Space Grotesk" | "Manrope" | "Plus Jakarta Sans" | "DM Sans" | "Work Sans" | "Fira Sans" | "Montserrat" | "Lato" | "Oswald" | "Raleway" | "Playfair Display" | "Merriweather" | "Quicksand" | "Syne" | "Lexend";
+type Font = "System Default" | "Inter" | "Roboto" | "Outfit" | "JetBrains Mono" | "Poppins" | "Nunito" | "Space Grotesk" | "Manrope" | "Plus Jakarta Sans" | "DM Sans" | "Work Sans" | "Fira Sans" | "Montserrat" | "Lato" | "Oswald" | "Raleway" | "Playfair Display" | "Merriweather" | "Quicksand" | "Syne" | "Lexend" | "Open Sans" | "Ubuntu" | "Source Sans 3" | "Kanit" | "Lora" | "IBM Plex Sans" | "Karla" | "Josefin Sans" | "Archivo" | "Comfortaa" | "Unbounded" | "Sora" | "Rubik" | "Cabin" | "Dosis" | "Public Sans" | "Be Vietnam Pro" | "Urbanist" | "Afacad" | "Instrument Sans" | "Host Grotesk" | "Onest" | "Schibsted Grotesk" | "Figtree";
 export type LibraryItemStyle = "cover" | "list";
 export type WebsiteMode = "roundish";
 export type RightPanelStyle = "classic" | "artwork";
@@ -70,6 +76,7 @@ interface SettingsState {
     accentColor: string;
     font: Font;
     librarySource: LibrarySource;
+    tidalPlaybackProvider: TidalPlaybackProviderPreference;
     compactMode: boolean;
     showLocalFiles: boolean;
     dynamicCardsEnabled: boolean;
@@ -126,6 +133,7 @@ interface SettingsState {
     dynamicBackdropIntensity: number;
     showLockScreenArtwork: boolean;
     textScale: number;
+    uiScale: number;
 }
 
 
@@ -134,6 +142,7 @@ interface SettingsContextType extends SettingsState {
     setAccentColor: (color: string) => void;
     setFont: (font: Font) => void;
     setLibrarySource: (source: LibrarySource) => void;
+    setTidalPlaybackProvider: (provider: TidalPlaybackProviderPreference) => void;
     setCompactMode: (enabled: boolean) => void;
     setShowLocalFiles: (enabled: boolean) => void;
     setDynamicCardsEnabled: (enabled: boolean) => void;
@@ -190,6 +199,7 @@ interface SettingsContextType extends SettingsState {
     setDynamicBackdropIntensity: (intensity: number) => void;
     setShowLockScreenArtwork: (enabled: boolean) => void;
     setTextScale: (scale: number) => void;
+    setUiScale: (scale: number) => void;
 
     clearCacheAndReset: () => void;
 }
@@ -202,6 +212,7 @@ type SyncedUiPreferences = Pick<
     | "theme"
     | "font"
     | "librarySource"
+    | "tidalPlaybackProvider"
     | "compactMode"
     | "showLocalFiles"
     | "dynamicCardsEnabled"
@@ -240,13 +251,15 @@ type SyncedUiPreferences = Pick<
     | "dynamicBackdropIntensity"
     | "showLockScreenArtwork"
     | "textScale"
+    | "uiScale"
 
 >;
 
 
 const VALID_THEMES: Theme[] = ["default", "midnight", "forest", "crimson", "ocean", "amber", "noir", "amoled"];
-const VALID_FONTS: Font[] = ["System Default", "Inter", "Roboto", "Outfit", "JetBrains Mono", "Poppins", "Nunito", "Space Grotesk", "Manrope", "Plus Jakarta Sans", "DM Sans", "Work Sans", "Fira Sans", "Montserrat", "Lato", "Oswald", "Raleway", "Playfair Display", "Merriweather", "Quicksand", "Syne", "Lexend"];
+const VALID_FONTS: Font[] = ["System Default", "Inter", "Roboto", "Outfit", "JetBrains Mono", "Poppins", "Nunito", "Space Grotesk", "Manrope", "Plus Jakarta Sans", "DM Sans", "Work Sans", "Fira Sans", "Montserrat", "Lato", "Oswald", "Raleway", "Playfair Display", "Merriweather", "Quicksand", "Syne", "Lexend", "Open Sans", "Ubuntu", "Source Sans 3", "Kanit", "Lora", "IBM Plex Sans", "Karla", "Josefin Sans", "Archivo", "Comfortaa", "Unbounded", "Sora", "Rubik", "Cabin", "Dosis", "Public Sans", "Be Vietnam Pro", "Urbanist", "Afacad", "Instrument Sans", "Host Grotesk", "Onest", "Schibsted Grotesk", "Figtree"];
 const VALID_LIBRARY_SOURCES: LibrarySource[] = ["tidal", "youtube-music"];
+const VALID_TIDAL_PLAYBACK_PROVIDERS: TidalPlaybackProviderPreference[] = ["qobuz-first", "hifi-first"];
 const VALID_LIBRARY_ITEM_STYLES: LibraryItemStyle[] = ["cover", "list"];
 const VALID_WEBSITE_MODES: WebsiteMode[] = ["roundish"];
 const VALID_RIGHT_PANEL_STYLES: RightPanelStyle[] = ["classic", "artwork"];
@@ -362,6 +375,7 @@ function parseSyncedUiPreferences(value: unknown): Partial<SyncedUiPreferences> 
     const theme = readEnumValue(value.theme, VALID_THEMES);
     const font = readEnumValue(value.font, VALID_FONTS);
     const librarySource = readEnumValue(value.librarySource, VALID_LIBRARY_SOURCES);
+    const tidalPlaybackProvider = readEnumValue(value.tidalPlaybackProvider, VALID_TIDAL_PLAYBACK_PROVIDERS);
     const compactMode = readBooleanValue(value.compactMode);
     const showLocalFiles = readBooleanValue(value.showLocalFiles);
     const dynamicCardsEnabled = readBooleanValue(value.dynamicCardsEnabled);
@@ -395,6 +409,7 @@ function parseSyncedUiPreferences(value: unknown): Partial<SyncedUiPreferences> 
     const showScrollbar = readBooleanValue(value.showScrollbar);
     const blurEffects = readBooleanValue(value.blurEffects);
     const textScale = readNumberValue(value.textScale);
+    const uiScale = readNumberValue(value.uiScale);
     const downloadFormat = typeof value.downloadFormat === "string"
         ? normalizeDownloadFormat(value.downloadFormat)
         : undefined;
@@ -403,6 +418,7 @@ function parseSyncedUiPreferences(value: unknown): Partial<SyncedUiPreferences> 
         ...(theme ? { theme } : {}),
         ...(font ? { font } : {}),
         ...(librarySource ? { librarySource } : {}),
+        ...(tidalPlaybackProvider ? { tidalPlaybackProvider } : {}),
         ...(compactMode !== undefined ? { compactMode } : {}),
         ...(showLocalFiles !== undefined ? { showLocalFiles } : {}),
         ...(dynamicCardsEnabled !== undefined ? { dynamicCardsEnabled } : {}),
@@ -436,6 +452,7 @@ function parseSyncedUiPreferences(value: unknown): Partial<SyncedUiPreferences> 
         ...(showScrollbar !== undefined ? { showScrollbar } : {}),
         ...(blurEffects !== undefined ? { blurEffects } : {}),
         ...(textScale !== undefined ? { textScale } : {}),
+        ...(uiScale !== undefined ? { uiScale } : {}),
         ...(downloadFormat ? { downloadFormat } : {}),
 
     };
@@ -460,6 +477,14 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const [librarySource, setLibrarySourceState] = useState<LibrarySource>(() => {
         const storedLibrarySource = safeStorageGetItem("library-source");
         return isLibrarySource(storedLibrarySource) ? storedLibrarySource : DEFAULT_LIBRARY_SOURCE;
+    });
+    const [tidalPlaybackProvider, setTidalPlaybackProviderState] = useState<TidalPlaybackProviderPreference>(() => {
+        const storedProvider = safeStorageGetItem(TIDAL_PLAYBACK_PROVIDER_STORAGE_KEY);
+        const resolvedProvider = isTidalPlaybackProviderPreference(storedProvider)
+            ? storedProvider
+            : DEFAULT_TIDAL_PLAYBACK_PROVIDER;
+        safeStorageSetItem(TIDAL_PLAYBACK_PROVIDER_STORAGE_KEY, resolvedProvider);
+        return resolvedProvider;
     });
     const [compactMode, setCompactModeState] = useState(() => safeStorageGetItem("compact-mode") === "true");
     const [showLocalFiles, setShowLocalFilesState] = useState(() => safeStorageGetItem("show-local-files") !== "false");
@@ -613,6 +638,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const [dynamicBackdropIntensity, setDynamicBackdropIntensityState] = useState(() => Number(safeStorageGetItem("dynamic-backdrop-intensity") || "100"));
     const [showLockScreenArtwork, setShowLockScreenArtworkState] = useState(() => safeStorageGetItem("show-lockscreen-artwork") !== "false");
     const [textScale, setTextScaleState] = useState(() => Number(safeStorageGetItem("text-scale") || "1"));
+    const [uiScale, setUiScaleState] = useState(() => Number(safeStorageGetItem("ui-scale") || "1"));
 
     const accountSyncReadyRef = useRef(false);
 
@@ -624,6 +650,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         theme,
         font,
         librarySource,
+        tidalPlaybackProvider,
         compactMode,
         showLocalFiles,
         dynamicCardsEnabled,
@@ -658,6 +685,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         blurEffects,
         downloadFormat,
         textScale,
+        uiScale,
     }), [
         animationMode,
         blurEffects,
@@ -676,6 +704,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         fullScreenBackgroundBlur,
         fullScreenBackgroundDarkness,
         showFullScreenLyrics,
+        tidalPlaybackProvider,
         librarySource,
         libraryItemStyle,
         libraryOpenState,
@@ -693,6 +722,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         sidebarStyle,
         theme,
         titleLineMode,
+        textScale,
+        uiScale,
         websiteMode,
         accentSource,
     ]);
@@ -711,6 +742,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         if (preferences.librarySource !== undefined) {
             setLibrarySourceState(preferences.librarySource);
             safeStorageSetItem("library-source", preferences.librarySource);
+        }
+        if (preferences.tidalPlaybackProvider !== undefined) {
+            setTidalPlaybackProviderState(preferences.tidalPlaybackProvider);
+            safeStorageSetItem(TIDAL_PLAYBACK_PROVIDER_STORAGE_KEY, preferences.tidalPlaybackProvider);
         }
         if (preferences.compactMode !== undefined) {
             setCompactModeState(preferences.compactMode);
@@ -1035,6 +1070,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         setLibrarySourceState(s);
         safeStorageSetItem("library-source", s);
     }, []);
+    const setTidalPlaybackProvider = useCallback((provider: TidalPlaybackProviderPreference) => {
+        setTidalPlaybackProviderState(provider);
+        safeStorageSetItem(TIDAL_PLAYBACK_PROVIDER_STORAGE_KEY, provider);
+    }, []);
     const setCompactMode = useCallback((e: boolean) => { setCompactModeState(e); safeStorageSetItem("compact-mode", String(e)); }, []);
     const setShowLocalFiles = useCallback((e: boolean) => { setShowLocalFilesState(e); safeStorageSetItem("show-local-files", String(e)); }, []);
     const setDynamicCardsEnabled = useCallback((e: boolean) => { setDynamicCardsEnabledState(e); safeStorageSetItem("dynamic-cards", String(e)); }, []);
@@ -1196,9 +1235,28 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         safeStorageSetItem("text-scale", String(scale));
     }, []);
 
+    const setUiScale = useCallback((scale: number) => {
+        setUiScaleState(scale);
+        safeStorageSetItem("ui-scale", String(scale));
+    }, []);
+
     useEffect(() => {
         document.documentElement.style.setProperty("--app-text-scale", String(textScale));
     }, [textScale]);
+
+    useEffect(() => {
+        document.documentElement.style.setProperty("--app-ui-scale", String(uiScale));
+    }, [uiScale]);
+
+    useEffect(() => {
+        const root = document.documentElement;
+        if (font === "System Default") {
+            root.style.removeProperty("--font-sans");
+        } else {
+            ensureGoogleFontLoaded(font);
+            root.style.setProperty("--font-sans", `"${font}", sans-serif`);
+        }
+    }, [font]);
 
 
 
@@ -1217,6 +1275,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         accentColor, setAccentColor,
         font, setFont,
         librarySource, setLibrarySource,
+        tidalPlaybackProvider, setTidalPlaybackProvider,
         compactMode, setCompactMode,
         showLocalFiles, setShowLocalFiles,
         dynamicCardsEnabled, setDynamicCardsEnabled,
@@ -1273,6 +1332,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         dynamicBackdropIntensity, setDynamicBackdropIntensity,
         showLockScreenArtwork, setShowLockScreenArtwork,
         textScale, setTextScale,
+        uiScale, setUiScale,
         clearCacheAndReset
     }), [
         accentColor, accentSource, animationMode, animationsEnabled, blurEffects,
@@ -1283,7 +1343,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         generateJson, relativePaths, separateDiscs, includeCoverFile,
         dynamicCardsEnabled, explicitBadgeVisibility, qualityBadgeVisibility, seekbarStyle,
         font, fullScreenBackgroundBlur, fullScreenBackgroundColor, fullScreenBackgroundCustomColor, fullScreenBackgroundDarkness, libraryItemStyle, libraryOpenState, librarySortDefault, lyricsSyncMode, touchPlaybackBatterySaver,
-        librarySource,
+        librarySource, tidalPlaybackProvider,
         pageDensity, playerButtonsLayout, rightPanelAutoOpen, rightPanelDefaultTab,
         rightPanelStyle, setAccentColor, setAccentSource,
         setAnimationMode, setAnimationsEnabled, setBlurEffects, setBottomPlayerStyle,
@@ -1293,14 +1353,15 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         setDownloadFilenameTemplate, setDownloadFolderTemplate, setGenerateM3U, setGenerateM3U8,
         setGenerateCue, setGenerateNfo, setGenerateJson, setRelativePaths, setSeparateDiscs,
         setIncludeCoverFile, setAudioFadeDuration, setAutoPlaySimilar, setDynamicBackdropIntensity, setShowLockScreenArtwork, setTextScale,
+        setUiScale,
         setDynamicCardsEnabled, setExplicitBadgeVisibility, setQualityBadgeVisibility, setSeekbarStyle, setFont,
-        setFullScreenBackgroundBlur, setFullScreenBackgroundColor, setFullScreenBackgroundCustomColor, setFullScreenBackgroundDarkness, setLibrarySource,
+        setFullScreenBackgroundBlur, setFullScreenBackgroundColor, setFullScreenBackgroundCustomColor, setFullScreenBackgroundDarkness, setLibrarySource, setTidalPlaybackProvider,
         setLibraryItemStyle, setLibraryOpenState, setLibrarySortDefault, setLyricsSyncMode, setTouchPlaybackBatterySaver,
         setPageDensity, setPlayerButtonsLayout, setRightPanelAutoOpen, setRightPanelDefaultTab,
         setRightPanelStyle, setShowLocalFiles, setShowScrollbar,
         setShowFullScreenLyrics, setShowSidebar, setSidebarStyle, setTheme, setTitleLineMode, setWebsiteMode,
         showFullScreenLyrics, showLocalFiles, showScrollbar, showSidebar, sidebarStyle, theme, titleLineMode,
-        websiteMode, audioFadeDuration, autoPlaySimilar, dynamicBackdropIntensity, showLockScreenArtwork, textScale
+        websiteMode, audioFadeDuration, autoPlaySimilar, dynamicBackdropIntensity, showLockScreenArtwork, textScale, uiScale
     ]);
 
 

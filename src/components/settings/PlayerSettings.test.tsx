@@ -1,9 +1,27 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 
 import { PlayerSettings } from "@/components/settings/PlayerSettings";
 
-const setAutoplayEnabled = vi.fn();
+const mockPlayerState = {
+  currentTrack: null,
+  autoplayEnabled: true,
+  crossfadeDuration: 6,
+  quality: "HIGH",
+  resolvedAudioQuality: "HIGH",
+  resolvedAudioQualityLabel: null,
+  resolvedAvailableAudioQualityLabels: [],
+  setCrossfadeDuration: vi.fn(),
+  setQuality: vi.fn(),
+  setSleepTimer: vi.fn(),
+  sleepTimerEndsAt: null,
+  normalizationEnabled: false,
+  setNormalizationEnabled: vi.fn(),
+  preservePitchEnabled: true,
+  setPreservePitchEnabled: vi.fn(),
+  equalizerEnabled: false,
+  setEqualizerEnabled: vi.fn(),
+};
 
 vi.mock("@/components/ui/button", () => ({
   Button: ({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) => (
@@ -46,36 +64,25 @@ vi.mock("@/contexts/SettingsContext", () => ({
   }),
 }));
 
-vi.mock("@/contexts/PlayerContext", () => ({
-  usePlayer: () => ({
-    currentTrack: null,
-    autoplayEnabled: true,
-    crossfadeDuration: 6,
-    normalization: false,
-    playbackSpeed: 1,
-    preservePitch: true,
-    quality: "HIGH",
-    resolvedAudioQuality: "HIGH",
-    resolvedAudioQualityLabel: null,
-    resolvedAvailableAudioQualityLabels: [],
-    setAutoplayEnabled,
-    setCrossfadeDuration: vi.fn(),
-    setPlaybackSpeed: vi.fn(),
-    setPreservePitch: vi.fn(),
-    setQuality: vi.fn(),
-    setSleepTimer: vi.fn(),
-    sleepTimerEndsAt: null,
-    toggleNormalization: vi.fn(),
+vi.mock("@/contexts/LanguageContext", () => ({
+  useLanguage: () => ({
+    language: "en",
   }),
+}));
+
+vi.mock("@/contexts/PlayerContext", () => ({
+  usePlayer: () => mockPlayerState,
 }));
 
 vi.mock("@/lib/audio/audioQuality", () => ({
   formatAudioQualityLabel: vi.fn(() => "High"),
+  getAudioQualityOptionsForSource: vi.fn(() => []),
   getAudioQualityOptionsForTrack: vi.fn(() => []),
   getHighestResolvedAudioQuality: vi.fn(() => null),
   getAudioQualityTierFromResolvedLabel: vi.fn(() => null),
   getEffectivePlaybackQuality: vi.fn(() => "HIGH"),
   getPlayableAudioQualityForTrack: vi.fn(() => "HIGH"),
+  getSupportedAudioQualities: vi.fn(() => ["LOW", "HIGH", "LOSSLESS", "MAX"]),
 }));
 
 vi.mock("@/lib/utils/librarySources", () => ({
@@ -84,16 +91,26 @@ vi.mock("@/lib/utils/librarySources", () => ({
 
 describe("PlayerSettings", () => {
   beforeEach(() => {
-    setAutoplayEnabled.mockReset();
+    Object.assign(mockPlayerState, {
+      currentTrack: null,
+      autoplayEnabled: true,
+      crossfadeDuration: 6,
+      quality: "HIGH",
+      resolvedAudioQuality: "HIGH",
+      resolvedAudioQualityLabel: null,
+      resolvedAvailableAudioQualityLabels: [],
+      sleepTimerEndsAt: null,
+      normalizationEnabled: false,
+      preservePitchEnabled: true,
+      equalizerEnabled: false,
+    });
   });
 
-  it("renders an autoplay toggle and wires it to the player context", () => {
+  it("renders the core playback utility sections", () => {
     render(<PlayerSettings />);
 
-    expect(screen.getByText("Autoplay")).toBeInTheDocument();
-
-    fireEvent.click(screen.getAllByLabelText("toggle")[0]);
-
-    expect(setAutoplayEnabled).toHaveBeenCalledWith(false);
+    expect(screen.getByText("Crossfade")).toBeInTheDocument();
+    expect(screen.getByText("Sleep Timer")).toBeInTheDocument();
+    expect(screen.getAllByTestId("volume-bar")).toHaveLength(2);
   });
 });
