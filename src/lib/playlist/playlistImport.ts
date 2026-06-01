@@ -1,5 +1,5 @@
-import { searchTracks, tidalTrackToAppTrack, type TidalTrack } from "@/lib/api/musicApi";
-import { normalizeSearchResponse, prepareTrack } from "@/lib/api/musicCoreTransforms";
+import { type TidalTrack } from "@/lib/api/musicApi";
+import { searchQobuzTracks, qobuzTrackToAppTrack } from "@/lib/api/qobuzCatalogApi";
 import type { Track } from "@/types/music";
 
 export type PlaylistImportFormat = "csv" | "jspf" | "xspf" | "xml" | "m3u";
@@ -345,37 +345,8 @@ async function readYoutubeImport(url: string) {
     .filter((song) => song.title);
 }
 
-async function searchTracksViaImportProxy(query: string, limit: number) {
-  if (typeof window === "undefined" || typeof fetch !== "function") {
-    return null;
-  }
-
-  const params = new URLSearchParams({
-    limit: String(limit),
-    query,
-  });
-
-  try {
-    const response = await fetch(`/api/tidal-search?${params.toString()}`);
-    if (!response.ok) {
-      return null;
-    }
-
-    const payload = await response.json();
-    const normalized = normalizeSearchResponse<TidalTrack>(payload, "tracks");
-    return normalized.items.map((item) => prepareTrack(item) as TidalTrack);
-  } catch {
-    return null;
-  }
-}
-
 async function searchTracksForImport(query: string, limit: number) {
-  const proxied = await searchTracksViaImportProxy(query, limit);
-  if (proxied) {
-    return proxied;
-  }
-
-  return searchTracks(query, limit).catch(() => []);
+  return searchQobuzTracks(query, limit).catch(() => []);
 }
 
 async function matchImportedTracks(
@@ -449,7 +420,7 @@ async function matchImportedTracks(
           continue;
         }
 
-        tracksByIndex[candidateIndex] = tidalTrackToAppTrack(matched);
+        tracksByIndex[candidateIndex] = qobuzTrackToAppTrack(matched);
       } catch {
         missingByIndex[candidateIndex] = candidate;
       } finally {
@@ -492,6 +463,10 @@ export async function importPlaylist(
     parsedTracks = parseGenericXml(await readFile(request.file));
   } else if (request.format === "m3u") {
     parsedTracks = parseM3u(await readFile(request.file));
+  }
+
+  if (request.format === "csv") {
+    parsedTracks.reverse();
   }
 
   const matched = await matchImportedTracks(parsedTracks, onProgress);

@@ -1,5 +1,6 @@
 import {
   API_INSTANCE_POOL,
+  API_FALLBACK_INSTANCE_VERSIONS,
   API_PRIORITY_STORAGE_KEY,
   fetchJsonWithTimeout,
   INSTANCE_CACHE_TTL_MS,
@@ -7,11 +8,13 @@ import {
   InstanceDescriptor,
   InstanceType,
   normalizeOrigin,
+  QOBUZ_FALLBACK_INSTANCE_VERSIONS,
   QOBUZ_INSTANCE_POOL,
   QOBUZ_PRIORITY_STORAGE_KEY,
   STREAMING_ENDPOINT_GIST_URL,
   storageGet,
   storageSet,
+  STREAMING_FALLBACK_INSTANCE_VERSIONS,
   STREAMING_INSTANCE_POOL,
   STREAMING_PRIORITY_STORAGE_KEY,
   UPTIME_URLS,
@@ -20,7 +23,8 @@ import {
 function mergeWithFallbackInstances(
   instances: InstanceDescriptor[],
   fallbackUrls: readonly string[],
-  fallbackVersion = "2.4",
+  fallbackVersion: string,
+  versionMap: Record<string, string>,
 ) {
   const merged = new Map<string, InstanceDescriptor>();
 
@@ -35,7 +39,7 @@ function mergeWithFallbackInstances(
 
   for (const url of fallbackUrls) {
     if (!merged.has(url)) {
-      merged.set(url, { url, version: fallbackVersion });
+      merged.set(url, { url, version: versionMap[url] || fallbackVersion });
     }
   }
 
@@ -203,18 +207,22 @@ export class InstanceStore {
         streaming?: Array<string | InstanceDescriptor>;
         qobuz?: Array<string | InstanceDescriptor>;
       };
-      const api = normalizeInstanceList(raw.api);
-
+      const api = normalizeInstanceList(raw.api).filter((instance) =>
+        (API_INSTANCE_POOL as readonly string[]).includes(instance.url),
+      );
       const streamingSource = Array.isArray(raw.streaming) ? raw.streaming : api;
-      const streaming = normalizeInstanceList(streamingSource);
-
+      const streaming = normalizeInstanceList(streamingSource).filter((instance) =>
+        (STREAMING_INSTANCE_POOL as readonly string[]).includes(instance.url),
+      );
       const qobuzSource = Array.isArray(raw.qobuz) ? raw.qobuz : [];
-      const qobuz = normalizeInstanceList(qobuzSource);
+      const qobuz = normalizeInstanceList(qobuzSource).filter((instance) =>
+        (QOBUZ_INSTANCE_POOL as readonly string[]).includes(instance.url),
+      );
 
       return {
-        api: mergeWithFallbackInstances(api, API_INSTANCE_POOL),
-        streaming: mergeWithFallbackInstances(streaming, STREAMING_INSTANCE_POOL),
-        qobuz: mergeWithFallbackInstances(qobuz, QOBUZ_INSTANCE_POOL, "1.0"),
+        api: mergeWithFallbackInstances(api, API_INSTANCE_POOL, "2.4", API_FALLBACK_INSTANCE_VERSIONS),
+        streaming: mergeWithFallbackInstances(streaming, STREAMING_INSTANCE_POOL, "2.4", STREAMING_FALLBACK_INSTANCE_VERSIONS),
+        qobuz: mergeWithFallbackInstances(qobuz, QOBUZ_INSTANCE_POOL, "1.0", QOBUZ_FALLBACK_INSTANCE_VERSIONS),
       };
     }
 
@@ -225,25 +233,21 @@ export class InstanceStore {
       Array.isArray((payload as { streaming?: unknown[] }).streaming)
     ) {
       const raw = payload as { streaming: Array<string | InstanceDescriptor> };
-      const streaming = raw.streaming
-        .map((instance) => {
-          const value = typeof instance === "string" ? instance : instance?.url;
-          const url = normalizeOrigin(value) || value;
-          return url ? { url, version: typeof instance === "string" ? undefined : instance.version } : null;
-        })
-        .filter((instance): instance is InstanceDescriptor => Boolean(instance));
+      const streaming = normalizeInstanceList(raw.streaming).filter((instance) =>
+        (STREAMING_INSTANCE_POOL as readonly string[]).includes(instance.url),
+      );
 
       return {
-        api: mergeWithFallbackInstances([], API_INSTANCE_POOL),
-        streaming: mergeWithFallbackInstances(streaming, STREAMING_INSTANCE_POOL),
-        qobuz: mergeWithFallbackInstances([], QOBUZ_INSTANCE_POOL, "1.0"),
+        api: mergeWithFallbackInstances([], API_INSTANCE_POOL, "2.4", API_FALLBACK_INSTANCE_VERSIONS),
+        streaming: mergeWithFallbackInstances(streaming, STREAMING_INSTANCE_POOL, "2.4", STREAMING_FALLBACK_INSTANCE_VERSIONS),
+        qobuz: mergeWithFallbackInstances([], QOBUZ_INSTANCE_POOL, "1.0", QOBUZ_FALLBACK_INSTANCE_VERSIONS),
       };
     }
 
     return {
-      api: API_INSTANCE_POOL.map((url, index) => ({ url, version: index < 4 ? "2.4" : "2.3" })),
-      streaming: STREAMING_INSTANCE_POOL.map((url) => ({ url, version: "2.4" })),
-      qobuz: QOBUZ_INSTANCE_POOL.map((url) => ({ url, version: "1.0" })),
+      api: API_INSTANCE_POOL.map((url) => ({ url, version: API_FALLBACK_INSTANCE_VERSIONS[url] || "2.4" })),
+      streaming: STREAMING_INSTANCE_POOL.map((url) => ({ url, version: STREAMING_FALLBACK_INSTANCE_VERSIONS[url] || "2.4" })),
+      qobuz: QOBUZ_INSTANCE_POOL.map((url) => ({ url, version: QOBUZ_FALLBACK_INSTANCE_VERSIONS[url] || "1.0" })),
     };
   }
 }

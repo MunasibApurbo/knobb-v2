@@ -1,7 +1,7 @@
 import { usePlayer } from "@/contexts/PlayerContext";
 import { SidebarContext } from "@/contexts/SidebarContext";
 import type { ImperativePanelHandle } from "react-resizable-panels";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { useKeyboardShortcuts } from "@/hooks/ui/useKeyboardShortcuts";
 import { useSmoothScroll } from "@/hooks/ui/useSmoothScroll";
 import { usePlayHistoryRecorder } from "@/hooks/library/usePlayHistoryRecorder";
@@ -185,6 +185,8 @@ function getTouchTabletUiScale(
     MAX_APP_UI_SCALE,
   );
 }
+
+const scrollPositions = new Map<string, number>();
 
 export function Layout({ children }: React.PropsWithChildren) {
   const {
@@ -370,7 +372,7 @@ export function Layout({ children }: React.PropsWithChildren) {
       !lowEndDevice &&
       viewportWidth >= sidebarDockWidth + rightPanelTargetWidth + rightPanelMainWidthFloor
     );
-  const shouldShowRightPanel = rightPanelRequested && canDockRightPanel;
+  const shouldShowRightPanel = rightPanelRequested && canDockRightPanel && Boolean(currentTrack);
   const rightPanelDefaultSize = shouldShowRightPanel ? panelSizeFromPx(rightPanelTargetWidth) : 0;
   const rightPanelMinSize = shouldShowRightPanel ? panelSizeFromPx(rightPanelTargetWidth) : 0;
   const rightPanelMaxSize = panelSizeFromPx(rightPanelTargetWidth + ((isCompactDesktop ? 56 : 84) * appUiScale));
@@ -546,6 +548,41 @@ export function Layout({ children }: React.PropsWithChildren) {
     writeStoredValue(LAST_ROUTE_KEY, currentRoute);
   }, [location.hash, location.pathname, location.search]);
 
+  const navigationType = useNavigationType();
+  const prevLocationKeyRef = useRef(location.key);
+
+  // Save scroll position on navigate, and restore or reset on route changes
+  useEffect(() => {
+    const viewport = scrollRef.current;
+    if (!viewport) return;
+
+    // Save scroll position of the previous page before updating
+    const prevKey = prevLocationKeyRef.current;
+    if (prevKey) {
+      scrollPositions.set(prevKey, viewport.scrollTop);
+    }
+    prevLocationKeyRef.current = location.key;
+
+    // POP transition = back/forward history navigation. Restore saved scroll position.
+    if (navigationType === "POP") {
+      const savedPosition = scrollPositions.get(location.key) || 0;
+      const lenis = (viewport as HTMLElement & { __lenis?: { scrollTo: (target: number, options?: { immediate?: boolean; force?: boolean }) => void } }).__lenis;
+      if (lenis && typeof lenis.scrollTo === "function") {
+        lenis.scrollTo(savedPosition, { immediate: true, force: true });
+      } else {
+        viewport.scrollTop = savedPosition;
+      }
+    } else {
+      // Forward/new navigation = scroll to top
+      const lenis = (viewport as HTMLElement & { __lenis?: { scrollTo: (target: number, options?: { immediate?: boolean; force?: boolean }) => void } }).__lenis;
+      if (lenis && typeof lenis.scrollTo === "function") {
+        lenis.scrollTo(0, { immediate: true, force: true });
+      } else {
+        viewport.scrollTop = 0;
+      }
+    }
+  }, [location.pathname, location.search, location.key, navigationType]);
+
   const content = children ?? <Outlet />;
 
   useEffect(() => {
@@ -595,6 +632,7 @@ export function Layout({ children }: React.PropsWithChildren) {
       rightPanelRef.current?.collapse();
     }
   }, [shouldShowRightPanel]);
+
 
   useEffect(() => {
     if (!shouldShowRightPanel || rightPanelCollapsed || isRightPanelDragging) return;

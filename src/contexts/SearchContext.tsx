@@ -34,13 +34,13 @@ type SearchResultBundle = {
   playlists: SearchPlaylistResult[];
 };
 
-let tidalReferenceSearchModulePromise: Promise<typeof import("@/lib/api/tidalReferenceSearch")> | null = null;
+let qobuzReferenceSearchModulePromise: Promise<typeof import("@/lib/api/qobuzReferenceSearch")> | null = null;
 
-function loadTidalReferenceSearch() {
-  if (!tidalReferenceSearchModulePromise) {
-    tidalReferenceSearchModulePromise = import("@/lib/api/tidalReferenceSearch");
+function loadQobuzReferenceSearch() {
+  if (!qobuzReferenceSearchModulePromise) {
+    qobuzReferenceSearchModulePromise = import("@/lib/api/qobuzReferenceSearch");
   }
-  return tidalReferenceSearchModulePromise;
+  return qobuzReferenceSearchModulePromise;
 }
 
 async function reportSearchFailure(error: unknown, query: string) {
@@ -124,7 +124,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   const applyResults = useCallback((result: SearchResultBundle) => {
     startTransition(() => {
       setTidalTracks(result.tracks);
-      setTidalVideos(result.videos);
+      setTidalVideos([]);
       setTidalArtists(result.artists.slice(0, 12));
       setTidalAlbums(result.albums);
       setTidalPlaylists(result.playlists);
@@ -164,7 +164,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     setIsSearching(true);
     setSearchError(null);
     try {
-      const result = await loadTidalReferenceSearch().then((module) => module.searchTidalReference(trimmedQuery));
+      const result = await loadQobuzReferenceSearch().then((module) => module.searchQobuzReference(trimmedQuery));
       cacheRef.current.set(cacheKey, {
         expiresAt: Date.now() + SEARCH_CACHE_TTL_MS,
         result,

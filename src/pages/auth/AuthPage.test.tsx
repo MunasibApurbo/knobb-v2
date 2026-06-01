@@ -150,6 +150,28 @@ describe("AuthPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("offers guest mode beside unreachable auth errors", async () => {
+    authMocks.signIn.mockResolvedValue({
+      error: "Knobb couldn't reach Supabase Auth. Check your internet connection, DNS, VPN, or firewall, then try again.",
+    });
+
+    renderPage("/auth?next=%2Fsettings");
+
+    fireEvent.change(screen.getByPlaceholderText(/^email$/i), { target: { value: "user@example.com" } });
+    fireEvent.change(screen.getByPlaceholderText(/^password$/i), { target: { value: "password123" } });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /^continue in guest mode$/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^continue in guest mode$/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /^sign in$/i })).not.toBeInTheDocument();
+    });
+  });
+
   it("shows that the account is not signed up yet when sign-in fails for an unknown email", async () => {
     authMocks.signIn.mockResolvedValue({ error: "This account is not signed up yet." });
 

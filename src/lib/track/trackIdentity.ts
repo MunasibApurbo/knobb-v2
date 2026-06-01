@@ -5,7 +5,7 @@ export function inferTidalIdFromTrackId(trackId: string | null | undefined) {
   const normalized = String(trackId || "").trim();
   if (!normalized) return undefined;
 
-  const tidalMatch = normalized.match(/^tidal-(\d+)(?:-\d+)?$/i);
+  const tidalMatch = normalized.match(/^(?:tidal|qobuz)-(\d+)(?:-\d+)?$/i);
   if (tidalMatch) {
     const parsed = Number.parseInt(tidalMatch[1], 10);
     return Number.isFinite(parsed) ? parsed : undefined;
@@ -63,9 +63,13 @@ function getStableTrackIdentity(
     return `youtube-music:${track.sourceId.trim().toLocaleLowerCase()}`;
   }
 
+  if (track.source === "qobuz" && typeof track.sourceId === "string" && track.sourceId.trim()) {
+    return `qobuz:${track.sourceId.trim().toLocaleLowerCase()}`;
+  }
+
   const tidalId = getResolvableTidalId(track);
   if (tidalId) {
-    return `tidal:${tidalId}`;
+    return `qobuz:${tidalId}`;
   }
 
   return null;

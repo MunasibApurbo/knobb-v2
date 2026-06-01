@@ -44,12 +44,8 @@ const translations: Record<string, string> = {
   "settings.languageBangla": "Bangla",
   "settings.streamingQuality": "Streaming quality",
   "settings.tidalPlaybackProvider": "Playback provider",
-  "settings.tidalPlaybackProviderDescription": "Choose whether HiFi or Qobuz is tried first for catalog playback.",
-  "settings.tidalPlaybackProviderQobuz": "Qobuz first",
-  "settings.tidalPlaybackProviderHifi": "HiFi first",
-  "settings.hifiHost": "HiFi server URL",
-  "settings.hifiHostDescription": "Enter the base URL of your HiFi server. Playback will use it automatically.",
-  "settings.hifiHostBuiltInDescription": "This build already includes its HiFi connection and will use it automatically when HiFi first is selected.",
+  "settings.tidalPlaybackProviderDescription": "Catalog playback uses the bundled HiFi API connection.",
+  "settings.tidalPlaybackProviderHifi": "HiFi API",
   "settings.adaptiveStreaming": "Adaptive streaming",
   "settings.adaptiveStreamingDescription": "Automatically adjust playback quality when connection conditions change.",
   "settings.equalizer": "Equalizer",
@@ -391,7 +387,7 @@ describe("SettingsPage", () => {
     expect(setCrossfadeDuration).toHaveBeenCalledWith(8);
   });
 
-  it("keeps the audio quality page focused on the qobuz-backed playback controls", () => {
+  it("keeps the audio quality page focused on the built-in TIDAL playback controls", () => {
     render(
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <SettingsPage />

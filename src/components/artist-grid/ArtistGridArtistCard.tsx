@@ -33,18 +33,20 @@ export function ArtistGridArtistCard({
   const { motionEnabled, websiteMode } = useMotionPreferences();
   const motionProfile = getMotionProfile(websiteMode);
   const trackerLabel = artist.credit || "ArtistGrid archive";
-  const trackerMeta = [
-    artist.isAlt ? "Alternate tracker" : "Primary tracker",
-    artist.isLinkWorking ? "Working" : "External open",
-  ].join(" • ");
+  const trackerMeta = artist.isAlt ? "Alternate" : "Primary";
+
+  const safeImageUrl = artist.imageUrl && artist.imageUrl.startsWith("http")
+    ? `/api/image-proxy?url=${encodeURIComponent(artist.imageUrl)}`
+    : artist.imageUrl || "/placeholder.svg";
 
   return (
     <MediaCardShell onClick={onOpenPrimary}>
-      <div className="relative aspect-square w-full overflow-hidden bg-muted shadow-sm">
+      <div className="relative aspect-square w-full overflow-hidden bg-muted">
         <img
-          src={artist.imageUrl}
+          src={safeImageUrl}
           alt={artist.cleanName}
           loading={isPriority ? "eager" : "lazy"}
+          fetchPriority={isPriority ? "high" : "auto"}
           decoding="async"
           draggable={false}
           width="512"
@@ -96,9 +98,10 @@ export function ArtistGridArtistCard({
         <p className={cn(MEDIA_CARD_TITLE_CLASS, "truncate font-medium")}>
           {artist.cleanName}
         </p>
-        <p className={cn(MEDIA_CARD_META_CLASS, "truncate")}>{trackerLabel}</p>
-        <p className="mt-1 text-[11px] font-medium uppercase tracking-[0.18em] text-white/55">
-          {trackerMeta}
+        <p className={cn(MEDIA_CARD_META_CLASS, "truncate flex items-center gap-1.5")}>
+          <span className="truncate">{trackerLabel}</span>
+          <span className="text-white/20 shrink-0">•</span>
+          <span className="text-white/40 shrink-0">{trackerMeta}</span>
         </p>
       </div>
     </MediaCardShell>

@@ -9,7 +9,7 @@ interface AlbumLinkProps {
   title: string;
   albumId?: number | string;
   artistName?: string;
-  source?: "tidal" | "youtube-music";
+  source?: "tidal" | "qobuz" | "youtube-music";
   className?: string;
   layoutId?: string;
 }
@@ -22,7 +22,7 @@ export function AlbumLink({
   title,
   albumId,
   artistName,
-  source = typeof albumId === "string" ? "youtube-music" : "tidal",
+  source = "qobuz",
   className = "",
   layoutId,
 }: AlbumLinkProps) {
@@ -67,7 +67,7 @@ export function AlbumLink({
       const exact = matches.find((a) => a.title?.toLowerCase() === title.toLowerCase()) || matches[0];
 
       if (exact) {
-        navigate(`/album/tidal-${exact.id}?${params.toString()}`);
+        navigate(`/album/qobuz-${exact.id}?${params.toString()}`);
         return;
       }
     } catch (e) {

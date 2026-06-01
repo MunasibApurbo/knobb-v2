@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { memo, useState, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useState, type MouseEvent } from "react";
 import { motion } from "framer-motion";
 import { Heart, Play } from "@/lib/icons/lucide-wrapper";
 import { toast } from "sonner";
@@ -36,11 +36,39 @@ import { filterAudioTracks, getPlaylistWithTracks } from "@/lib/api/musicApi";
 import { getTrackPlaybackIssue, isTrackPlayable } from "@/lib/audio/trackPlayback";
 import { isSameTrack } from "@/lib/track/trackIdentity";
 import { tidalTrackToAppTrack } from "@/lib/api/musicApiTransforms";
+import { getQobuzAlbumWithTracks, qobuzTrackToAppTrack } from "@/lib/api/qobuzCatalogApi";
 import { buildAlbumPath, buildPlaylistPath, type PlaylistRouteKind } from "@/lib/ui/mediaNavigation";
 import { preloadRouteModule } from "@/lib/navigation/routePreload";
+import { preloadAlbum } from "@/lib/track/trackContextPreload";
 
-type InlineArtist = { id?: number | string; name: string; source?: "tidal" | "youtube-music" | "local" };
+type InlineArtist = { id?: number | string; name: string; source?: "qobuz" | "youtube-music" | "local" };
 const LIGHTWEIGHT_CONTROL_CLASS = "bg-black/42 shadow-lg backdrop-blur-0";
+const imagePreloadCache = new Set<string>();
+const qobuzAlbumPreloadCache = new Map<string, Promise<unknown>>();
+
+function preloadImage(url: string | null | undefined) {
+  if (!url || url === "/placeholder.svg" || imagePreloadCache.has(url) || typeof window === "undefined") return;
+
+  imagePreloadCache.add(url);
+  const image = new Image();
+  (image as HTMLImageElement & { fetchPriority?: "high" }).fetchPriority = "high";
+  image.decoding = "async";
+  image.src = url;
+  void image.decode?.().catch(() => undefined);
+}
+
+function scheduleIdlePreload(callback: () => void) {
+  if (typeof window === "undefined") return;
+
+  if ("requestIdleCallback" in window) {
+    window.requestIdleCallback(callback, { timeout: 900 });
+    return;
+  }
+
+  window.setTimeout(callback, 80);
+}
+
+
 
 export const TrackCard = memo(function TrackCard({
   track,
@@ -71,6 +99,13 @@ export const TrackCard = memo(function TrackCard({
     if (!playable) return;
     warmTrackPlayback(track);
   };
+  const warmArtwork = useCallback(() => preloadImage(track.coverUrl), [track.coverUrl]);
+
+  useEffect(() => {
+    if (!isPriority) return;
+    scheduleIdlePreload(warmArtwork);
+  }, [isPriority, warmArtwork]);
+
   const trackArtists: InlineArtist[] =
     track.artists && track.artists.length > 0
       ? track.artists.map((artist) => ({ id: artist.id, name: artist.name, source: track.source }))
@@ -93,11 +128,12 @@ export const TrackCard = memo(function TrackCard({
       aria-disabled={!playable}
       hoverProfile={lightweight ? "static" : "auto"}
     >
-      <div className="relative aspect-square w-full overflow-hidden shadow-sm">
+      <div className="relative aspect-square w-full overflow-hidden">
         <img
           src={track.coverUrl}
           alt={track.title}
           loading={isPriority ? "eager" : "lazy"}
+          fetchPriority={isPriority ? "high" : "auto"}
           decoding="async"
           draggable={false}
           className={MEDIA_CARD_ARTWORK_CLASS}
@@ -120,7 +156,7 @@ export const TrackCard = memo(function TrackCard({
           whileTap={controlTap}
           transition={controlTransition}
         >
-          <Play className={`${MEDIA_CARD_ACTION_ICON_CLASS} fill-current ml-0.5`} />
+          <Play className={`${MEDIA_CARD_ACTION_ICON_CLASS} fill-current ml-0.5`} absoluteStrokeWidth />
         </motion.button>
         <motion.button
           type="button"
@@ -135,7 +171,7 @@ export const TrackCard = memo(function TrackCard({
           whileTap={controlTap}
           transition={controlTransition}
         >
-          <Heart className={`${MEDIA_CARD_ACTION_ICON_CLASS} ${liked ? "fill-current" : ""}`} />
+          <Heart className={`${MEDIA_CARD_ACTION_ICON_CLASS} ${liked ? "fill-current" : ""}`} absoluteStrokeWidth />
         </motion.button>
       </div>
       <div className={`${MEDIA_CARD_BODY_CLASS} relative`}>
@@ -215,9 +251,19 @@ export const HomeAlbumCard = memo(function HomeAlbumCard({
     albumId: album.id,
     title: album.title,
     artistName: album.artist || "",
-    source: album.source === "youtube-music" ? "youtube-music" : "tidal",
+    source: album.source === "youtube-music" ? "youtube-music" : "qobuz",
   });
-  const preloadAlbumRoute = () => void preloadRouteModule(albumPath);
+  const preloadAlbumResources = useCallback(() => {
+    void preloadRouteModule(albumPath);
+    preloadImage(album.coverUrl || "/placeholder.svg");
+    preloadAlbum(album, albumPath);
+  }, [album, albumPath]);
+
+  useEffect(() => {
+    if (!isPriority) return;
+    preloadAlbumResources();
+  }, [isPriority, preloadAlbumResources]);
+
   const albumArtists: InlineArtist[] = album.artist
     .split(",")
     .map((name) => name.trim())
@@ -227,7 +273,7 @@ export const HomeAlbumCard = memo(function HomeAlbumCard({
   const cardContent = (
     <MediaCardShell
       onClick={() => {
-        preloadAlbumRoute();
+        preloadAlbumResources();
         navigate(albumPath, {
           state: {
             albumInfo: {
@@ -239,16 +285,17 @@ export const HomeAlbumCard = memo(function HomeAlbumCard({
           },
         });
       }}
-      onMouseEnter={preloadAlbumRoute}
-      onFocus={preloadAlbumRoute}
-      onPointerDown={preloadAlbumRoute}
+      onMouseEnter={preloadAlbumResources}
+      onFocus={preloadAlbumResources}
+      onPointerDown={preloadAlbumResources}
       hoverProfile={lightweight ? "static" : "auto"}
     >
-      <div className="relative aspect-square w-full overflow-hidden bg-muted shadow-sm">
+      <div className="relative aspect-square w-full overflow-hidden bg-muted">
         <img
           src={album.coverUrl || "/placeholder.svg"}
           alt={album.title}
           loading={isPriority ? "eager" : "lazy"}
+          fetchPriority={isPriority ? "high" : "auto"}
           decoding="async"
           draggable={false}
           className={MEDIA_CARD_ARTWORK_CLASS}
@@ -262,8 +309,11 @@ export const HomeAlbumCard = memo(function HomeAlbumCard({
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
+            const playableAlbumId = album.source === "youtube-music" || String(album.id).startsWith("qobuz-")
+              ? album.id
+              : `qobuz-${album.id}`;
             playAlbum({
-              id: album.id,
+              id: playableAlbumId,
               title: album.title,
               artist: { name: album.artist || "Various Artists" },
             });
@@ -273,7 +323,7 @@ export const HomeAlbumCard = memo(function HomeAlbumCard({
           whileTap={controlTap}
           transition={controlTransition}
         >
-          <Play className={`${MEDIA_CARD_ACTION_ICON_CLASS} fill-current ml-0.5`} />
+          <Play className={`${MEDIA_CARD_ACTION_ICON_CLASS} fill-current ml-0.5`} absoluteStrokeWidth />
         </motion.button>
         <motion.button
           type="button"
@@ -288,7 +338,7 @@ export const HomeAlbumCard = memo(function HomeAlbumCard({
           whileTap={controlTap}
           transition={controlTransition}
         >
-          <Heart className={`${MEDIA_CARD_ACTION_ICON_CLASS} ${saved ? "fill-current" : ""}`} />
+          <Heart className={`${MEDIA_CARD_ACTION_ICON_CLASS} ${saved ? "fill-current" : ""}`} absoluteStrokeWidth />
         </motion.button>
       </div>
       <div className={`${MEDIA_CARD_BODY_CLASS} relative`}>
@@ -360,20 +410,28 @@ export const PlaylistCard = memo(function PlaylistCard({
   const favoriteSource =
     kind === "user" || kind === "shared"
       ? "local"
-      : kind === "tidal"
-        ? "tidal"
+      : kind === "tidal" || kind === "qobuz"
+        ? kind
         : null;
   const canToggleLibrary = favoriteSource !== null && playlistId !== undefined;
   const isSaved = canToggleLibrary
     ? isFavoritePlaylist(String(playlistId), favoriteSource || undefined)
     : false;
-  const canPlay = (tracks?.length || 0) > 0 || (kind === "tidal" && playlistId !== undefined);
+  const canPlay = (tracks?.length || 0) > 0 || ((kind === "tidal" || kind === "qobuz") && playlistId !== undefined);
   const targetPath =
     buildPlaylistPath({ kind, playlistId, shareToken }) ?? `/search?q=${encodeURIComponent(title)}`;
-  const preloadPlaylistRoute = () => void preloadRouteModule(targetPath);
+  const preloadPlaylistResources = useCallback(() => {
+    void preloadRouteModule(targetPath);
+    preloadImage(coverUrl || "/placeholder.svg");
+  }, [coverUrl, targetPath]);
+
+  useEffect(() => {
+    if (!isPriority) return;
+    scheduleIdlePreload(preloadPlaylistResources);
+  }, [isPriority, preloadPlaylistResources]);
 
   const handleOpen = () => {
-    preloadPlaylistRoute();
+    preloadPlaylistResources();
     navigate(targetPath, {
       state: {
         playlistInfo: {
@@ -397,11 +455,23 @@ export const PlaylistCard = memo(function PlaylistCard({
 
     setLoadingPlayback(true);
     try {
+      const isQobuz = kind === "qobuz";
+      const queryId = isQobuz ? `qobuz-${playlistId}` : String(playlistId);
+      const { playlist: playlistInfo, tracks: loadedTracks } = await getPlaylistWithTracks(queryId);
+
       const playlistTracks = filterAudioTracks(
-        (await getPlaylistWithTracks(String(playlistId).replace(/^tidal-/, ""))).tracks.map((track, index) => ({
-          ...tidalTrackToAppTrack(track),
-          id: `tidal-${track.id}-${index}`,
-        })),
+        loadedTracks.map((track, index) => {
+          if (isQobuz) {
+            return {
+              ...qobuzTrackToAppTrack(track),
+              id: `qobuz-${track.id}-${index}`,
+            };
+          }
+          return {
+            ...tidalTrackToAppTrack(track),
+            id: `tidal-${track.id}-${index}`,
+          };
+        }),
       );
 
       if (playlistTracks.length === 0) {
@@ -455,16 +525,17 @@ export const PlaylistCard = memo(function PlaylistCard({
   const cardContent = (
     <MediaCardShell
       onClick={handleOpen}
-      onMouseEnter={preloadPlaylistRoute}
-      onFocus={preloadPlaylistRoute}
-      onPointerDown={preloadPlaylistRoute}
+      onMouseEnter={preloadPlaylistResources}
+      onFocus={preloadPlaylistResources}
+      onPointerDown={preloadPlaylistResources}
       hoverProfile={lightweight ? "static" : "auto"}
     >
-      <div className="relative aspect-square w-full overflow-hidden bg-muted shadow-sm">
+      <div className="relative aspect-square w-full overflow-hidden bg-muted">
         <img
           src={coverUrl || "/placeholder.svg"}
           alt={title}
           loading={isPriority ? "eager" : "lazy"}
+          fetchPriority={isPriority ? "high" : "auto"}
           decoding="async"
           draggable={false}
           className={MEDIA_CARD_ARTWORK_CLASS}
@@ -484,7 +555,7 @@ export const PlaylistCard = memo(function PlaylistCard({
           whileTap={controlTap}
           transition={controlTransition}
         >
-          <Play className={`${MEDIA_CARD_ACTION_ICON_CLASS} fill-current ml-0.5`} />
+          <Play className={`${MEDIA_CARD_ACTION_ICON_CLASS} fill-current ml-0.5`} absoluteStrokeWidth />
         </motion.button>
         {canToggleLibrary ? (
           <motion.button
@@ -499,7 +570,7 @@ export const PlaylistCard = memo(function PlaylistCard({
             whileTap={controlTap}
             transition={controlTransition}
           >
-            <Heart className={`${MEDIA_CARD_ACTION_ICON_CLASS} ${isSaved ? "fill-current" : ""}`} />
+            <Heart className={`${MEDIA_CARD_ACTION_ICON_CLASS} ${isSaved ? "fill-current" : ""}`} absoluteStrokeWidth />
           </motion.button>
         ) : null}
       </div>

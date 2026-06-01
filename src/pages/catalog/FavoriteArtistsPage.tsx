@@ -40,23 +40,16 @@ export default function FavoriteArtistsPage() {
               <p className="mt-1 text-sm text-muted-foreground">Open any artist page and tap Add.</p>
             </UtilityPagePanel>
           ) : (
-            <UtilityPagePanel className="overflow-hidden p-0">
-              <div className="flex flex-col gap-2 border-b border-white/10 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                <h2 className="text-lg font-bold text-foreground">Saved Artists</h2>
-                <p className="text-sm text-muted-foreground">{favoriteArtists.length} artists</p>
-              </div>
-
-              <div className="hover-desaturate-grid media-card-grid gap-0 border-l border-t border-white/10">
-                {favoriteArtists.map((artist) => (
-                  <ArtistCard
-                    key={artist.id}
-                    id={artist.artist_id}
-                    name={artist.artist_name}
-                    imageUrl={artist.artist_image_url}
-                  />
-                ))}
-              </div>
-            </UtilityPagePanel>
+            <div className="hover-desaturate-grid media-card-grid gap-4">
+              {favoriteArtists.map((artist) => (
+                <ArtistCard
+                  key={artist.id}
+                  id={artist.artist_id}
+                  name={artist.artist_name}
+                  imageUrl={artist.artist_image_url}
+                />
+              ))}
+            </div>
           )}
         </UtilityPageLayout>
       </motion.div>

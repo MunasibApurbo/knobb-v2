@@ -1,10 +1,13 @@
 import { musicCore } from "@/lib/api/musicCore";
 import type {
   AlbumResult,
+  PlaylistResult,
   TidalAlbum,
   TidalArtist,
+  TidalPlaylist,
   TidalTrack,
 } from "@/lib/api/musicApiTypes";
+import type { Track } from "@/types/music";
 
 type QobuzSearchPayload = {
   data?: {
@@ -17,6 +20,15 @@ type QobuzSearchPayload = {
     tracks?: {
       items?: unknown[];
     };
+    playlists?: {
+      items?: unknown[];
+    };
+    stories?: {
+      items?: unknown[];
+    };
+    most_popular?: {
+      items?: unknown[];
+    };
   };
 };
 
@@ -24,11 +36,18 @@ type QobuzAlbumPayload = {
   data?: unknown;
 };
 
+type QobuzArtistPayload = {
+  data?: {
+    artist?: unknown;
+  };
+};
+
 const artistCache = new Map<number, TidalArtist>();
 const albumCache = new Map<number, TidalAlbum>();
 const trackCache = new Map<number, TidalTrack>();
 const artistNameCache = new Map<number, string>();
-const albumTrackCache = new Map<number, TidalTrack[]>();
+const albumTrackCache = new Map<number | string, TidalTrack[]>();
+const albumDetailsRequestCache = new Map<string, Promise<AlbumResult>>();
 
 const QOBUZ_DISCOVERY_QUERIES = [
   "new releases 2026",
@@ -39,7 +58,7 @@ const QOBUZ_DISCOVERY_QUERIES = [
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object";
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
 function asArray<T>(value: T | T[] | null | undefined): T[] {
@@ -68,9 +87,30 @@ function getString(value: unknown, keys: string[]) {
     if (typeof candidate === "string" && candidate.trim()) {
       return candidate.trim();
     }
+    if (isRecord(candidate)) {
+      const nested = getString(candidate, ["display", "name", "value"]);
+      if (nested) return nested;
+    }
   }
 
   return null;
+}
+
+function getBoolean(value: unknown, keys: string[]) {
+  if (!isRecord(value)) return undefined;
+
+  for (const key of keys) {
+    const candidate = value[key];
+    if (typeof candidate === "boolean") return candidate;
+    if (typeof candidate === "number") return candidate !== 0;
+    if (typeof candidate === "string") {
+      const normalized = candidate.trim().toLowerCase();
+      if (normalized === "true" || normalized === "1") return true;
+      if (normalized === "false" || normalized === "0") return false;
+    }
+  }
+
+  return undefined;
 }
 
 function getNumber(value: unknown, keys: string[]) {
@@ -126,43 +166,162 @@ function normalizeReleaseDate(value: unknown) {
   return undefined;
 }
 
-function findImageUrl(value: unknown, depth = 0): string | null {
-  if (typeof value === "string" && /^https?:\/\//i.test(value)) {
-    return value;
+function getStableNumericId(value: string) {
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = ((hash * 31) + value.charCodeAt(index)) >>> 0;
+  }
+  return 1_000_000_000 + (hash % 1_000_000_000);
+}
+
+type ImageCandidate = {
+  url: string;
+  score: number;
+};
+
+function isLikelyImageUrl(value: string) {
+  return /^https?:\/\//i.test(value) &&
+    (/\.(?:avif|gif|jpe?g|png|svg|webp)(?:[?#].*)?$/i.test(value) || /\/images\//i.test(value));
+}
+
+function getImageUrlSizeScore(url: string) {
+  const sizeMatch = url.match(/[_/-](\d{2,4})(?:x\d{2,4})?(?=\.(?:avif|gif|jpe?g|png|webp)(?:[?#].*)?$)/i);
+  const sizeScore = sizeMatch ? Number.parseInt(sizeMatch[1], 10) : 0;
+  if (Number.isFinite(sizeScore) && sizeScore > 0) return Math.min(sizeScore, 1280);
+  if (/\/mega\//i.test(url)) return 900;
+  if (/\/(?:extra)?large\//i.test(url)) return 760;
+  if (/\/medium\//i.test(url)) return 460;
+  if (/\/small\//i.test(url)) return 260;
+  if (/thumbnail/i.test(url)) return 80;
+  return 300;
+}
+
+function getImageKeyScore(path: string, preferSquare: boolean) {
+  const normalizedPath = path.toLowerCase();
+  let score = 0;
+
+  if (/\b(?:mega|extralarge|extra_large)\b/.test(normalizedPath)) score += 900;
+  else if (/\blarge\b/.test(normalizedPath)) score += 820;
+  else if (/\bmedium\b/.test(normalizedPath)) score += 560;
+  else if (/\bsmall\b/.test(normalizedPath)) score += 280;
+  else if (/\bthumbnail\b/.test(normalizedPath)) score += 90;
+
+  if (normalizedPath.includes("images300")) score += preferSquare ? 820 : 620;
+  if (normalizedPath.includes("images150")) score += preferSquare ? 360 : 260;
+  if (normalizedPath.includes("image_rectangle")) score += preferSquare ? 560 : 860;
+  if (normalizedPath.includes("image_rectangle_mini")) score += preferSquare ? 260 : 420;
+  if (/\b(?:cover|image|picture|portrait|avatar|artwork)\b/.test(normalizedPath)) score += 120;
+  if (normalizedPath.endsWith(".url")) score -= 120;
+
+  return score;
+}
+
+function collectImageCandidates(
+  value: unknown,
+  candidates: ImageCandidate[],
+  options: { depth?: number; path?: string; preferSquare?: boolean } = {},
+) {
+  const depth = options.depth || 0;
+  const path = options.path || "";
+  const preferSquare = options.preferSquare !== false;
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.startsWith("/") || isLikelyImageUrl(trimmed)) {
+      candidates.push({
+        url: trimmed,
+        score: getImageKeyScore(path, preferSquare) + getImageUrlSizeScore(trimmed),
+      });
+    }
+    return;
   }
 
-  if (!isRecord(value) || depth > 2) {
-    return null;
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => {
+      collectImageCandidates(item, candidates, {
+        depth: depth + 1,
+        path: `${path}[${index}]`,
+        preferSquare,
+      });
+    });
+    return;
   }
 
-  const direct = getString(value, [
+  if (!isRecord(value) || depth > 4) {
+    return;
+  }
+
+  const priorityKeys = [
+    "image",
+    "cover",
+    "picture",
+    "portrait",
+    "avatar",
+    "avatarUrl",
+    "profilePicture",
+    "squareImage",
+    "image_rectangle",
+    "images300",
+    "images150",
+    "images",
     "large",
     "extralarge",
     "extra_large",
+    "mega",
     "medium",
     "small",
     "thumbnail",
     "url",
-    "cover",
-    "picture",
-  ]);
-  if (direct && /^https?:\/\//i.test(direct)) {
-    return direct;
-  }
+    "album",
+    "artist",
+    "performer",
+    "content",
+  ];
+  const keys = [
+    ...priorityKeys.filter((key) => key in value),
+    ...Object.keys(value).filter((key) => !priorityKeys.includes(key)),
+  ];
 
-  for (const key of ["image", "images", "album", "artist", "performer"]) {
-    const nested = value[key];
-    const nestedUrl = findImageUrl(nested, depth + 1);
-    if (nestedUrl) {
-      return nestedUrl;
+  for (const key of keys) {
+    if (
+      key === "releases" ||
+      key === "albums" ||
+      key === "tracks" ||
+      key === "top_tracks" ||
+      key === "topTracks" ||
+      key === "similar_artists" ||
+      key === "similarArtists" ||
+      key === "products" ||
+      key === "artists"
+    ) {
+      continue;
     }
+    collectImageCandidates(value[key], candidates, {
+      depth: depth + 1,
+      path: path ? `${path}.${key}` : key,
+      preferSquare,
+    });
   }
-
-  return null;
 }
 
-function normalizeImageUrl(value: unknown) {
-  return findImageUrl(value) || "/placeholder.svg";
+function findImageUrl(value: unknown, options: { preferSquare?: boolean } = {}): string | null {
+  const candidates: ImageCandidate[] = [];
+  collectImageCandidates(value, candidates, { preferSquare: options.preferSquare !== false });
+
+  return candidates
+    .filter((candidate) => candidate.url !== "/placeholder.svg")
+    .sort((left, right) => right.score - left.score)[0]?.url || null;
+}
+
+function normalizeImageUrl(value: unknown, options: { preferSquare?: boolean } = {}) {
+  const url = findImageUrl(value, options);
+  if (!url || url === "/placeholder.svg") {
+    return "/placeholder.svg";
+  }
+  if (url.startsWith("/")) {
+    return url;
+  }
+  return `/api/image-proxy?url=${encodeURIComponent(url)}`;
 }
 
 function normalizeAudioQuality(value: unknown) {
@@ -188,6 +347,16 @@ function inferAlbumType(trackCount?: number) {
   return "ALBUM";
 }
 
+function normalizeQobuzReleaseType(rawType: string | null | undefined, trackCount?: number) {
+  const normalized = rawType?.trim().toLowerCase();
+  if (normalized === "album" || normalized === "albums") return "ALBUM";
+  if (normalized === "epsingle" || normalized === "ep-single" || normalized === "single" || normalized === "ep") {
+    return trackCount && trackCount > 1 ? "EP" : "SINGLE";
+  }
+  if (normalized === "live" || normalized === "compilation") return "ALBUM";
+  return inferAlbumType(trackCount);
+}
+
 function mapQobuzArtist(value: unknown): TidalArtist | null {
   const id = getQobuzNumericId(value, ["id", "artist_id", "artistId"]);
   const name = getString(value, ["name", "artist", "display_name", "displayName"]);
@@ -207,8 +376,30 @@ function mapQobuzArtist(value: unknown): TidalArtist | null {
   return artist;
 }
 
-function mapQobuzAlbum(value: unknown): TidalAlbum | null {
-  const id = getQobuzNumericId(value, ["id", "album_id", "albumId"]);
+function mapQobuzPlaylist(value: unknown): TidalPlaylist | null {
+  const id = getString(value, ["uuid", "id", "playlist_id", "playlistId"])
+    || getNumber(value, ["uuid", "id", "playlist_id", "playlistId"])?.toString();
+  const title = getString(value, ["title", "name"]);
+  if (!id || !title) return null;
+
+  return {
+    uuid: id,
+    title,
+    description: getString(value, ["description", "subtitle", "summary"]) || "",
+    image: normalizeImageUrl(value, { preferSquare: false }),
+    squareImage: normalizeImageUrl(value, { preferSquare: true }),
+    numberOfTracks: getNumber(value, ["tracks_count", "tracksCount", "track_count", "trackCount", "numberOfTracks"]) || 0,
+    duration: getNumber(value, ["duration"]),
+    type: "PLAYLIST",
+    publicPlaylist: getBoolean(value, ["is_public", "isPublic", "publicPlaylist"]),
+    popularity: getNumber(value, ["users_count", "usersCount", "popularity"]) || 0,
+    url: getString(value, ["url"]),
+  };
+}
+
+function mapQobuzAlbum(value: unknown, releaseGroupType?: string): TidalAlbum | null {
+  const sourceId = getString(value, ["id", "album_id", "albumId"]);
+  const id = getQobuzNumericId(value, ["id", "album_id", "albumId"]) || (sourceId ? getStableNumericId(sourceId) : undefined);
   const title = getString(value, ["title", "name"]);
   if (!id || !title) return null;
   const numberOfTracks = getNumber(value, ["tracks_count", "tracksCount", "track_count", "trackCount"]);
@@ -228,9 +419,10 @@ function mapQobuzAlbum(value: unknown): TidalAlbum | null {
     vibrantColor: null,
     releaseDate: normalizeReleaseDate(value),
     numberOfTracks,
+    sourceId: sourceId || String(id),
     type: normalizedType === "ALBUM" || normalizedType === "EP" || normalizedType === "SINGLE"
       ? normalizedType
-      : inferAlbumType(numberOfTracks),
+      : normalizeQobuzReleaseType(releaseGroupType || rawType, numberOfTracks),
     artist: primaryArtist ? { id: primaryArtist.id, name: primaryArtist.name } : undefined,
     artists: albumArtists.length > 0
       ? albumArtists.map((artist) => ({ id: artist.id, name: artist.name }))
@@ -260,6 +452,7 @@ function buildTrackAlbum(value: unknown, albumRecord: Record<string, unknown> | 
     vibrantColor: null,
     releaseDate: normalizeReleaseDate(albumSource || value),
     numberOfTracks,
+    sourceId: getString(albumSource, ["id", "album_id", "albumId"]) || String(getQobuzNumericId(albumSource, ["id", "album_id", "albumId"]) || ""),
     type: inferAlbumType(numberOfTracks),
   };
 }
@@ -303,7 +496,7 @@ function mapQobuzTrack(value: unknown): TidalTrack | null {
 
   const track: TidalTrack = {
     id,
-    source: "tidal",
+    source: "qobuz",
     sourceId: String(id),
     title: getString(value, ["version"]) ? `${title} (${getString(value, ["version"])})` : title,
     duration: Math.round(getNumber(value, ["duration", "duration_seconds", "durationSeconds"]) || 0),
@@ -339,11 +532,37 @@ function mapQobuzTrack(value: unknown): TidalTrack | null {
   return track;
 }
 
-function cacheAlbumTracks(albumId: number, tracks: TidalTrack[]) {
+function cacheAlbumTracks(albumId: number | string, tracks: TidalTrack[]) {
   albumTrackCache.set(albumId, tracks);
   for (const track of tracks) {
     trackCache.set(track.id, track);
   }
+}
+
+function getNumericAlbumCacheId(albumId: number | string) {
+  if (typeof albumId === "number" && Number.isFinite(albumId)) return albumId;
+  const parsed = Number.parseInt(String(albumId).replace(/^qobuz-/, ""), 10);
+  return Number.isFinite(parsed) && !Number.isNaN(parsed) ? parsed : null;
+}
+
+function getCachedAlbumTracks(albumId: number | string, cachedAlbum: TidalAlbum | null) {
+  const numericAlbumId = getNumericAlbumCacheId(albumId);
+  const cacheKeys = [
+    albumId,
+    String(albumId),
+    numericAlbumId,
+    cachedAlbum?.sourceId,
+    cachedAlbum?.id,
+  ].filter((key): key is number | string => key !== null && key !== undefined && key !== "");
+
+  for (const key of cacheKeys) {
+    const cachedTracks = albumTrackCache.get(key);
+    if (cachedTracks && cachedTracks.length > 0) {
+      return cachedTracks;
+    }
+  }
+
+  return undefined;
 }
 
 function hasUsableCover(cover: string | null | undefined) {
@@ -363,6 +582,7 @@ function mergeAlbumRecords(...albums: Array<TidalAlbum | null | undefined>) {
     artist: best.artist || candidate.artist,
     artists: best.artists || candidate.artists,
     type: best.type || candidate.type,
+    sourceId: best.sourceId || candidate.sourceId,
   }));
 }
 
@@ -395,7 +615,7 @@ function getCachedArtistAlbums(artistId: number, normalizedArtistName: string) {
 async function hydrateAlbums(albums: TidalAlbum[], limit = 8) {
   const hydrated = await Promise.all(
     albums.slice(0, limit).map(async (album) => {
-      const details = await getQobuzAlbumWithTracks(album.id).catch(() => ({ album: null, tracks: [] as TidalTrack[] }));
+      const details = await getQobuzAlbumWithTracks(album.sourceId || album.id).catch(() => ({ album: null, tracks: [] as TidalTrack[] }));
       const detailedAlbum = details.album;
       const inferredTrackCount = detailedAlbum?.numberOfTracks || details.tracks.length || album.numberOfTracks;
 
@@ -447,7 +667,7 @@ function dedupeTidalTracks(tracks: TidalTrack[]) {
   });
 }
 
-function getSearchItems<T>(payload: QobuzSearchPayload, key: "tracks" | "albums" | "artists", mapper: (value: unknown) => T | null) {
+function getSearchItems<T>(payload: QobuzSearchPayload, key: "tracks" | "albums" | "artists" | "playlists", mapper: (value: unknown) => T | null) {
   const items = payload.data?.[key]?.items;
   return asArray(items).map((item) => mapper(item)).filter((item): item is T => Boolean(item));
 }
@@ -459,6 +679,65 @@ export async function searchQobuzCatalog(query: string) {
     artists: getSearchItems(payload, "artists", mapQobuzArtist),
     albums: getSearchItems(payload, "albums", mapQobuzAlbum),
     tracks: getSearchItems(payload, "tracks", mapQobuzTrack),
+    playlists: getSearchItems(payload, "playlists", mapQobuzPlaylist),
+  };
+}
+
+function getQobuzArtistData(payload: QobuzArtistPayload) {
+  return payload.data?.artist || payload.data || payload;
+}
+
+function getQobuzArtistReleaseAlbums(artistData: unknown) {
+  const releases = isRecord(artistData) && Array.isArray(artistData.releases)
+    ? artistData.releases
+    : [];
+
+  return releases.flatMap((release) => {
+    if (!isRecord(release)) return [] as TidalAlbum[];
+    const releaseType = getString(release, ["type"]);
+    const items = isRecord(release.items)
+      ? asArray((release.items as { items?: unknown }).items)
+      : asArray(release.items as unknown[] | undefined);
+
+    return items
+      .map((item) => mapQobuzAlbum(item, releaseType || undefined))
+      .filter((album): album is TidalAlbum => Boolean(album));
+  });
+}
+
+function getQobuzArtistTracks(artistData: unknown, key: string) {
+  if (!isRecord(artistData)) return [] as TidalTrack[];
+  const raw = artistData[key];
+  const items = isRecord(raw) ? asArray((raw as { items?: unknown }).items) : asArray(raw as unknown[] | undefined);
+  return items
+    .map((track) => mapQobuzTrack(track))
+    .filter((track): track is TidalTrack => Boolean(track));
+}
+
+function getQobuzSimilarArtists(artistData: unknown) {
+  if (!isRecord(artistData)) return [] as TidalArtist[];
+  const raw = artistData.similar_artists || artistData.similarArtists;
+  const items = isRecord(raw) ? asArray((raw as { items?: unknown }).items) : asArray(raw as unknown[] | undefined);
+  return items
+    .map((artist) => mapQobuzArtist(artist))
+    .filter((artist): artist is TidalArtist => Boolean(artist));
+}
+
+export async function getQobuzArtistCatalog(artistId: number | string) {
+  const payload = await musicCore.getQobuzArtistDetails(artistId) as QobuzArtistPayload;
+  const artistData = getQobuzArtistData(payload);
+  const artist = mapQobuzArtist(artistData);
+  const releases = getQobuzArtistReleaseAlbums(artistData);
+  const topTracks = getQobuzArtistTracks(artistData, "top_tracks");
+  const similarArtists = getQobuzSimilarArtists(artistData);
+  const bio = isRecord(artistData) ? getString(artistData, ["biography", "bio"]) || "" : "";
+
+  return {
+    artist,
+    releases: await hydrateAlbums(dedupeAlbums(releases), 12),
+    topTracks,
+    similarArtists,
+    bio,
   };
 }
 
@@ -477,6 +756,49 @@ export async function searchQobuzAlbums(query: string, limit = 20) {
   return result.albums.slice(0, limit);
 }
 
+export async function searchQobuzPlaylists(query: string, limit = 20) {
+  const result = await searchQobuzCatalog(query);
+  return result.playlists.slice(0, limit);
+}
+
+function normalizeQobuzTrackAudioQuality(quality: string | null | undefined): Track["audioQuality"] {
+  const normalized = String(quality || "").trim().toUpperCase();
+  if (normalized === "HI_RES" || normalized === "MAX" || normalized === "HI_RES_LOSSLESS") return "MAX";
+  if (normalized === "LOSSLESS") return "LOSSLESS";
+  if (normalized === "LOW") return "LOW";
+  return "HIGH";
+}
+
+export function qobuzTrackToAppTrack(track: TidalTrack): Track {
+  const album = track.album;
+  const coverUrl = album?.cover || "/placeholder.svg";
+  const releaseYear = album?.releaseDate ? Number(album.releaseDate.slice(0, 4)) || 0 : 0;
+
+  return {
+    id: `qobuz-${track.id}`,
+    source: "qobuz",
+    sourceId: String(track.id),
+    albumId: album?.id,
+    artistId: track.artist?.id,
+    artists: track.artists?.map((artist) => ({ id: artist.id, name: artist.name })),
+    title: track.version ? `${track.title} (${track.version})` : track.title,
+    artist: track.artists?.map((artist) => artist.name).join(", ") || track.artist?.name || "Unknown",
+    album: album?.title || "Unknown Album",
+    duration: track.duration,
+    year: releaseYear,
+    releaseDate: album?.releaseDate,
+    coverUrl,
+    canvasColor: "220 70% 55%",
+    replayGain: track.replayGain,
+    peak: track.peak,
+    audioQuality: normalizeQobuzTrackAudioQuality(track.audioQuality),
+    explicit: track.explicit,
+    isrc: track.isrc,
+    isVideo: false,
+    isUnavailable: Boolean(track.isUnavailable),
+  };
+}
+
 export async function getQobuzTrackInfo(trackId: number) {
   const cached = trackCache.get(trackId);
   if (cached) return cached;
@@ -490,9 +812,10 @@ export async function getQobuzTrackInfo(trackId: number) {
   return matchedTrack;
 }
 
-export async function getQobuzAlbumWithTracks(albumId: number): Promise<AlbumResult> {
-  const cachedAlbum = albumCache.get(albumId) || null;
-  const cachedTracks = albumTrackCache.get(albumId);
+async function loadQobuzAlbumWithTracks(albumId: number | string): Promise<AlbumResult> {
+  const numericAlbumId = getNumericAlbumCacheId(albumId);
+  const cachedAlbum = numericAlbumId ? albumCache.get(numericAlbumId) || null : null;
+  const cachedTracks = getCachedAlbumTracks(albumId, cachedAlbum);
   if (cachedAlbum && cachedTracks && cachedTracks.length > 0) {
     return {
       album: cachedAlbum,
@@ -500,29 +823,51 @@ export async function getQobuzAlbumWithTracks(albumId: number): Promise<AlbumRes
     };
   }
 
-  try {
-    const payload = await musicCore.getQobuzAlbumDetails(albumId) as QobuzAlbumPayload;
-    const albumData = payload.data;
-    const album = mapQobuzAlbum(albumData) || cachedAlbum;
-    const tracks = asArray(getNestedRecord(albumData, ["tracks"])?.items as unknown[])
-      .map((track) => mapQobuzTrack(track))
-      .filter((track): track is TidalTrack => Boolean(track));
+  const lookupIds = [
+    cachedAlbum?.sourceId,
+    albumId,
+    numericAlbumId,
+  ].filter((value, index, values): value is number | string =>
+    value !== null &&
+    value !== undefined &&
+    value !== "" &&
+    values.findIndex((candidate) => String(candidate) === String(value)) === index,
+  );
 
-    if (album && tracks.length > 0) {
-      cacheAlbumTracks(albumId, tracks);
-      return { album, tracks };
+  for (const lookupId of lookupIds) {
+    try {
+      const payload = await musicCore.getQobuzAlbumDetails(lookupId) as QobuzAlbumPayload;
+      const albumData = payload.data;
+      const album = mapQobuzAlbum(albumData) || cachedAlbum;
+      const tracks = asArray(getNestedRecord(albumData, ["tracks"])?.items as unknown[])
+        .map((track) => mapQobuzTrack(isRecord(track) ? { ...track, album: albumData } : track))
+        .filter((track): track is TidalTrack => Boolean(track));
+
+      if (album && tracks.length > 0) {
+        cacheAlbumTracks(lookupId, tracks);
+        cacheAlbumTracks(albumId, tracks);
+        if (album.id) cacheAlbumTracks(album.id, tracks);
+        if (album.sourceId) cacheAlbumTracks(album.sourceId, tracks);
+        return { album, tracks };
+      }
+    } catch {
+      // Try the next known Qobuz album identifier before falling back to search.
     }
-  } catch {
-    // Fall back to cached metadata and search-based resolution below.
   }
 
   if (cachedAlbum) {
     const query = [cachedAlbum.artist?.name, cachedAlbum.title].filter(Boolean).join(" ").trim();
     if (query) {
       const matches = await searchQobuzTracks(query, 50);
-      const tracks = matches.filter((track) => track.album?.id === albumId);
+      const tracks = matches.filter((track) =>
+        track.album?.id === cachedAlbum.id ||
+        track.album?.id === numericAlbumId ||
+        track.album?.sourceId === cachedAlbum.sourceId,
+      );
       if (tracks.length > 0) {
         cacheAlbumTracks(albumId, tracks);
+        if (cachedAlbum.id) cacheAlbumTracks(cachedAlbum.id, tracks);
+        if (cachedAlbum.sourceId) cacheAlbumTracks(cachedAlbum.sourceId, tracks);
         return { album: cachedAlbum, tracks };
       }
     }
@@ -534,9 +879,27 @@ export async function getQobuzAlbumWithTracks(albumId: number): Promise<AlbumRes
   };
 }
 
+export async function getQobuzAlbumWithTracks(albumId: number | string): Promise<AlbumResult> {
+  const requestKey = String(albumId);
+  const cachedRequest = albumDetailsRequestCache.get(requestKey);
+  if (cachedRequest) return cachedRequest;
+
+  const request = loadQobuzAlbumWithTracks(albumId);
+  albumDetailsRequestCache.set(requestKey, request);
+
+  try {
+    return await request;
+  } finally {
+    albumDetailsRequestCache.delete(requestKey);
+  }
+}
+
 export async function getQobuzArtistById(artistId: number) {
   const cached = artistCache.get(artistId);
   if (cached) return cached;
+
+  const directArtist = await getQobuzArtistCatalog(artistId).then((result) => result.artist).catch(() => null);
+  if (directArtist) return directArtist;
 
   const searchResult = await searchQobuzArtists(String(artistId), 12);
   const matchedArtist = searchResult.find((artist) => artist.id === artistId) || null;
@@ -548,6 +911,11 @@ export async function getQobuzArtistById(artistId: number) {
 }
 
 export async function getQobuzArtistAlbums(artistId: number) {
+  const directCatalog = await getQobuzArtistCatalog(artistId).catch(() => null);
+  if (directCatalog?.releases.length) {
+    return directCatalog.releases;
+  }
+
   let artistName = artistNameCache.get(artistId);
   if (!artistName) {
     const cachedArtist = artistCache.get(artistId);
@@ -595,6 +963,11 @@ export async function getQobuzArtistAlbums(artistId: number) {
 }
 
 export async function getQobuzArtistPopularTracks(artistId: number, limit = 20) {
+  const directCatalog = await getQobuzArtistCatalog(artistId).catch(() => null);
+  if (directCatalog?.topTracks.length) {
+    return directCatalog.topTracks.slice(0, limit);
+  }
+
   let artistName = artistNameCache.get(artistId);
   if (!artistName) {
     const artist = await getQobuzArtistById(artistId).catch(() => null);
@@ -613,8 +986,13 @@ export async function getQobuzArtistPopularTracks(artistId: number, limit = 20) 
 }
 
 export async function getQobuzRelatedArtists(artistId: number, limit = 12) {
+  const directCatalog = await getQobuzArtistCatalog(artistId).catch(() => null);
+  if (directCatalog?.similarArtists.length && directCatalog.similarArtists.length >= limit) {
+    return directCatalog.similarArtists.slice(0, limit);
+  }
+
   const artist = await getQobuzArtistById(artistId).catch(() => null);
-  if (!artist?.name) return [];
+  if (!artist?.name) return directCatalog?.similarArtists.slice(0, limit) || [];
 
   const tracks = await getQobuzArtistPopularTracks(artistId, 40);
   const collaborators = tracks.flatMap((track) => track.artists || [])
@@ -627,17 +1005,17 @@ export async function getQobuzRelatedArtists(artistId: number, limit = 12) {
       url: "",
     } satisfies TidalArtist));
 
-  if (collaborators.length > 0) {
-    return dedupeArtists(collaborators).slice(0, limit);
-  }
-
   const discoveryResults = await Promise.all(
-    QOBUZ_DISCOVERY_QUERIES.slice(0, 3).map((query) => searchQobuzArtists(`${artist.name} ${query}`, 12).catch(() => [] as TidalArtist[])),
+    QOBUZ_DISCOVERY_QUERIES.map((query) => searchQobuzArtists(`${artist.name} ${query}`, Math.max(12, Math.ceil(limit / 3))).catch(() => [] as TidalArtist[])),
   );
 
   return dedupeArtists(
-    discoveryResults
+    [
+      ...(directCatalog?.similarArtists || []),
+      ...collaborators,
+      ...discoveryResults
       .flat()
+    ]
       .filter((candidate) => candidate.id !== artistId && candidate.name.toLowerCase() !== artist.name.toLowerCase()),
   ).slice(0, limit);
 }
@@ -672,4 +1050,33 @@ export async function getQobuzTrackRecommendations(trackId: number, limit = 20) 
   return dedupeTidalTracks(
     searchResults.filter((candidate) => candidate.id !== trackId),
   ).slice(0, limit);
+}
+
+export async function getQobuzPlaylistWithTracks(playlistId: string | number): Promise<PlaylistResult> {
+  const cleanId = String(playlistId).replace(/^qobuz-/, "");
+  try {
+    const [playlistPayload, tracksPayload] = await Promise.all([
+      musicCore.getQobuzPlaylistDetails(cleanId),
+      musicCore.getQobuzPlaylistTracks(cleanId),
+    ]);
+
+    const playlistData = playlistPayload?.data || playlistPayload;
+    const playlist = mapQobuzPlaylist(playlistData);
+
+    const tracksData = tracksPayload?.data?.items || tracksPayload?.items || tracksPayload?.data || tracksPayload;
+    const tracks = asArray(tracksData)
+      .map((track) => mapQobuzTrack(track))
+      .filter((track): track is TidalTrack => Boolean(track));
+
+    return {
+      playlist,
+      tracks,
+    };
+  } catch (error) {
+    console.error("Failed to load Qobuz playlist with tracks:", error);
+    return {
+      playlist: null,
+      tracks: [],
+    };
+  }
 }

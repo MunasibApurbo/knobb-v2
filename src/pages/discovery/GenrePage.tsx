@@ -1,13 +1,12 @@
 import { useState, useCallback, useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
+import { filterAudioTracks } from "@/lib/api/musicApi";
 import {
-  filterAudioTracks,
-  getTidalImageUrl,
-  searchAlbums,
-  searchArtists,
-  searchTracks,
-  tidalTrackToAppTrack,
-} from "@/lib/api/musicApi";
+  searchQobuzTracks,
+  searchQobuzAlbums,
+  searchQobuzArtists,
+  qobuzTrackToAppTrack,
+} from "@/lib/api/qobuzCatalogApi";
 import { Track } from "@/types/music";
 import { Layers3, Music2, Radio, UserRound, Video } from "@/lib/icons/lucide-wrapper";
 import { AnimatePresence, motion } from "framer-motion";
@@ -30,8 +29,7 @@ import {
 import { type BrowseGenreDefinition } from "@/lib/api/browseGenres";
 import { PANEL_SURFACE_CLASS } from "@/components/ui/surfaceStyles";
 import { cn } from "@/lib/utils/utils";
-import { findBrowseGenreByToken } from "@/lib/api/tidalGenresApi";
-import { useTidalGenres } from "@/hooks/data/useTidalGenres";
+import { useBrowseGenres, findBrowseGenreByToken } from "@/hooks/data/useBrowseGenres";
 import type { HomeAlbum, HomeArtist } from "@/hooks/data/useHomeFeeds";
 
 function buildGenreCapabilityItems(genre: BrowseGenreDefinition | null) {
@@ -56,7 +54,7 @@ export default function GenrePage() {
   const { isLiked, toggleLike } = useLikedSongs();
   const { isSaved: isAlbumSaved, toggleSavedAlbum } = useSavedAlbums();
   const { motionEnabled, websiteMode } = useMotionPreferences();
-  const { genres, usingLiveGenres } = useTidalGenres();
+  const { genres, usingLiveGenres } = useBrowseGenres();
   const genresById = useMemo(
     () => new Map(genres.map((genre) => [genre.id, genre])),
     [genres],
@@ -79,12 +77,12 @@ export default function GenrePage() {
     setSelectedGenreMeta(genre);
     try {
       const [trackResults, albumResults, artistResults] = await Promise.all([
-        searchTracks(genre.query, 20),
-        searchAlbums(genre.query, 12),
-        searchArtists(genre.query, 12),
+        searchQobuzTracks(genre.query, 20),
+        searchQobuzAlbums(genre.query, 12),
+        searchQobuzArtists(genre.query, 12),
       ]);
 
-      setTracks(filterAudioTracks(trackResults.map((track) => tidalTrackToAppTrack(track))));
+      setTracks(filterAudioTracks(trackResults.map((track) => qobuzTrackToAppTrack(track))));
       setAlbums(
         albumResults
           .map((album) => ({
@@ -92,9 +90,9 @@ export default function GenrePage() {
             title: album.title,
             artist: album.artist?.name || album.artists?.[0]?.name || "Various Artists",
             artistId: album.artist?.id || album.artists?.[0]?.id,
-            coverUrl: getTidalImageUrl(album.cover, "750x750"),
+            coverUrl: album.cover || "/placeholder.svg",
             releaseDate: album.releaseDate,
-            source: "tidal" as const,
+            source: "qobuz" as const,
           }))
           .filter((album) => album.coverUrl !== "/placeholder.svg"),
       );
@@ -102,8 +100,8 @@ export default function GenrePage() {
         artistResults.map((artist) => ({
           id: artist.id,
           name: artist.name,
-          imageUrl: artist.picture ? getTidalImageUrl(artist.picture, "750x750") : "/placeholder.svg",
-          source: "tidal" as const,
+          imageUrl: artist.picture || "/placeholder.svg",
+          source: "qobuz" as const,
         })),
       );
     } catch (e) {
@@ -150,7 +148,7 @@ export default function GenrePage() {
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Browse</p>
             <h1 className="text-[2rem] font-black tracking-tight text-white md:text-5xl">Browse All</h1>
             <p className="max-w-2xl text-sm text-white/66 md:text-base">
-              Explore TIDAL-powered genres with the same motion language and card behavior used across the rest of KNOBB.
+              Explore Qobuz-powered genres with the same motion language and card behavior used across the rest of KNOBB.
             </p>
           </div>
         </section>
@@ -175,7 +173,7 @@ export default function GenrePage() {
                   selectedGenre === genre.id && "ring-1 ring-inset ring-white/30",
                 )}
               >
-                <div className="relative aspect-square w-full overflow-hidden shadow-sm">
+                <div className="relative aspect-square w-full overflow-hidden">
                   {genre.imageUrl ? (
                     <div
                       className="absolute inset-0 bg-cover bg-center"

@@ -59,9 +59,11 @@ function DiscordIcon() {
 
 const SOCIAL_AUTH_BUTTON_CLASS =
   "menu-sweep-hover website-form-control w-full border-white/10 bg-white/[0.03] text-foreground hover:bg-white/[0.05] hover:text-black focus-visible:text-black";
+const AUTH_FIELD_CLASS = "auth-field-control bg-card border-border/30";
 const AUTH_UI_TIMEOUT_MS = 13000;
 const AUTH_TIMEOUT_MESSAGE =
   "Knobb couldn't reach Supabase Auth in time. Try again in a moment. If it keeps happening, check your Supabase Auth status and URL settings.";
+const AUTH_UNREACHABLE_PATTERN = /couldn't reach Supabase Auth/i;
 
 function runWithUiTimeout<T>(request: Promise<T>) {
   let timeoutId: ReturnType<typeof window.setTimeout> | null = null;
@@ -122,6 +124,7 @@ export default function AuthPage() {
   const showSocialAuth = !showResetRequestForm && !showPasswordRecoveryFlow;
   const googleLabel = isSignUp ? "Continue with Google" : "Sign in with Google";
   const discordLabel = isSignUp ? "Continue with Discord" : "Sign in with Discord";
+  const authIsUnreachable = Boolean(error && AUTH_UNREACHABLE_PATTERN.test(error));
   const controlHover = getControlHover(motionEnabled, websiteMode);
   const controlTap = getControlTap(motionEnabled, websiteMode);
 
@@ -303,7 +306,7 @@ export default function AuthPage() {
           <div className="mt-6 space-y-4">
             {showSocialAuth ? (
               <div className="space-y-3">
-                <div className="grid gap-3 md:grid-cols-2">
+                <div className="grid gap-3">
                   <motion.div
                     className="w-full"
                     whileHover={loading ? undefined : controlHover}
@@ -363,7 +366,7 @@ export default function AuthPage() {
                     placeholder="Display name"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    className="bg-card border-border/30"
+                    className={AUTH_FIELD_CLASS}
                   />
                 </label>
               )}
@@ -379,7 +382,7 @@ export default function AuthPage() {
                       onChange={(e) => setPassword(e.target.value)}
                       required
                       minLength={6}
-                      className="bg-card border-border/30"
+                      className={AUTH_FIELD_CLASS}
                     />
                   </label>
                   <label className="block space-y-2">
@@ -392,7 +395,7 @@ export default function AuthPage() {
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       required
                       minLength={6}
-                      className="bg-card border-border/30"
+                      className={AUTH_FIELD_CLASS}
                     />
                   </label>
                 </>
@@ -407,7 +410,7 @@ export default function AuthPage() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       required
-                      className="bg-card border-border/30"
+                      className={AUTH_FIELD_CLASS}
                     />
                   </label>
                   <label className="block space-y-2">
@@ -421,7 +424,7 @@ export default function AuthPage() {
                       required={!showResetRequestForm}
                       minLength={6}
                       disabled={showResetRequestForm}
-                      className="bg-card border-border/30"
+                      className={AUTH_FIELD_CLASS}
                     />
                   </label>
                 </>
@@ -436,7 +439,21 @@ export default function AuthPage() {
                 />
               ) : null}
 
-              {error && <p className="text-sm text-destructive">{error}</p>}
+              {error && (
+                <div className="space-y-3">
+                  <p className="text-sm text-destructive">{error}</p>
+                  {authIsUnreachable ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="website-form-control w-full border-white/10 bg-white/[0.06] text-foreground hover:bg-white/[0.1] hover:text-foreground"
+                      onClick={() => navigate(APP_HOME_PATH, { replace: true })}
+                    >
+                      Continue in guest mode
+                    </Button>
+                  ) : null}
+                </div>
+              )}
               {success && (
                 <div className="text-sm space-y-2" style={{ color: `hsl(var(--dynamic-accent))` }}>
                   <p>{success}</p>
@@ -529,15 +546,17 @@ export default function AuthPage() {
                 </button>
               </p>
             ) : null}
-            <p>
-              <button
-                type="button"
-                onClick={() => navigate(APP_HOME_PATH)}
-                className="font-semibold text-foreground hover:underline"
-              >
-                Continue in guest mode
-              </button>
-            </p>
+            {!authIsUnreachable ? (
+              <p>
+                <button
+                  type="button"
+                  onClick={() => navigate(APP_HOME_PATH, { replace: true })}
+                  className="font-semibold text-foreground hover:underline"
+                >
+                  Continue in guest mode
+                </button>
+              </p>
+            ) : null}
           </div>
         </div>
       </motion.div>

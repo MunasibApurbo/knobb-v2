@@ -92,6 +92,19 @@ function getCrossfadeCurvePointCount(fadeDuration: number) {
   );
 }
 
+function easeCrossfadeProgress(progress: number) {
+  const clamped = Math.min(1, Math.max(0, progress));
+  return clamped * clamped * (3 - (2 * clamped));
+}
+
+function getEqualPowerFadeGains(progress: number) {
+  const easedProgress = easeCrossfadeProgress(progress);
+  return {
+    fadeOut: Math.cos(easedProgress * Math.PI / 2),
+    fadeIn: Math.sin(easedProgress * Math.PI / 2),
+  };
+}
+
 function formatMediaErrorCode(code: number | undefined) {
   switch (code) {
     case 1:
@@ -145,6 +158,30 @@ export function preloadStreamPlayerModule(type: PlaybackSource["type"]) {
 type AudioEventCallback = () => void;
 type TimeUpdateCallback = (currentTime: number, duration: number) => void;
 type PlaybackInterruptionReason = "waiting" | "stalled";
+type DashPlayerInstance = {
+  initialize: (view: HTMLMediaElement | null, source: string | null, autoPlay?: boolean) => void;
+  attachSource: (url: string) => void;
+  reset: () => void;
+  seek: (time: number) => void;
+  getBitrateInfoListFor?: (type: "video") => Array<{ bitrate?: number; height?: number; qualityIndex?: number }>;
+  setAutoSwitchQualityFor?: (type: "video", enabled: boolean) => void;
+  setQualityFor?: (type: "video", qualityIndex: number, forceReplace?: boolean) => void;
+  setPlaybackRate?: (rate: number) => void;
+  getPlaybackRate?: () => number;
+  updateSettings?: (settings: unknown) => void;
+};
+type HlsPlayerInstance = {
+  destroy: () => void;
+  attachMedia?: (media: HTMLMediaElement) => void;
+  loadSource?: (url: string) => void;
+  startLoad?: () => void;
+  on?: (event: string, callback: (...args: unknown[]) => void) => void;
+  levels?: Array<{ bitrate?: number; height?: number }>;
+  autoLevelCapping?: number;
+  startLevel?: number;
+  nextLevel?: number;
+  currentLevel?: number;
+};
 type AudioEngineEventMap = {
   play: AudioEventCallback;
   pause: AudioEventCallback;
@@ -193,9 +230,11 @@ export class AudioEngine {
   private crossfadeId = 0;
   private crossfadeTimeout: number | null = null;
   private crossfadeIntervalId: number | null = null;
+  private crossfadeAnimationFrameId: number | null = null;
   private crossfadeMediaElementKind: PrimaryMediaElementKind | null = null;
   private crossfadePrimaryVolume = 1;
   private crossfadeIncomingTargetVolume = 1;
+  private crossfadeDurationHint = 0;
   private onCrossfadeNeeded: (() => void) | null = null;
 
   // Keep progress bookkeeping responsive without doing player work every frame.
@@ -212,6 +251,7 @@ export class AudioEngine {
   private replayGain = 0;
   private peak = 1;
   private preservePitchEnabled = true;
+  private outputVolume = 1;
 
   // Callbacks
   private onPlay: AudioEventCallback | null = null;
@@ -225,33 +265,17 @@ export class AudioEngine {
   private preferredSinkId = "default";
   private sourceVideoQualityPreference: VideoQualityPreference | null = null;
   private loopEnabled = false;
-  private dashPlayer: {
-    initialize: (view: HTMLMediaElement | null, source: string | null, autoPlay?: boolean) => void;
-    attachSource: (url: string) => void;
-    reset: () => void;
-    seek: (time: number) => void;
-    getBitrateInfoListFor?: (type: "video") => Array<{ bitrate?: number; height?: number; qualityIndex?: number }>;
-    setAutoSwitchQualityFor?: (type: "video", enabled: boolean) => void;
-    setQualityFor?: (type: "video", qualityIndex: number, forceReplace?: boolean) => void;
-    setPlaybackRate?: (rate: number) => void;
-    getPlaybackRate?: () => number;
-    updateSettings?: (settings: unknown) => void;
-  } | null = null;
-  private hlsPlayer: {
-    destroy: () => void;
-    attachMedia?: (media: HTMLMediaElement) => void;
-    loadSource?: (url: string) => void;
-    startLoad?: () => void;
-    on?: (event: string, callback: () => void) => void;
-    levels?: Array<{ bitrate?: number; height?: number }>;
-    autoLevelCapping?: number;
-    startLevel?: number;
-    nextLevel?: number;
-    currentLevel?: number;
-  } | null = null;
+  private dashPlayer: DashPlayerInstance | null = null;
+  private hlsPlayer: HlsPlayerInstance | null = null;
+  private crossfadeDashPlayer: DashPlayerInstance | null = null;
+  private crossfadeHlsPlayer: HlsPlayerInstance | null = null;
+  private crossfadeStreamType: PlaybackSource["type"] | null = null;
+  private crossfadeStreamUrl: string | null = null;
+  private crossfadeSourceVideoQualityPreference: VideoQualityPreference | null = null;
   private dashSourceUrl: string | null = null;
   private dashReadyPromise: Promise<void> | null = null;
   private hlsSourceUrl: string | null = null;
+  private durationHint = 0;
   private webAudioEffectsError: string | null = null;
   private bypassWebAudioForCurrentSource = false;
   private mediaPlaybackPrimed = false;
@@ -418,7 +442,7 @@ export class AudioEngine {
   }
 
   private getEffectiveOutputVolume() {
-    return Math.max(0, Math.min(1, this.companionAudio?.volume ?? this.audio.volume));
+    return this.outputVolume;
   }
 
   private isCompanionPlaybackActive() {
@@ -438,11 +462,23 @@ export class AudioEngine {
   }
 
   private getActiveDuration() {
+    const fallbackDuration = Number.isFinite(this.durationHint) && this.durationHint > 0
+      ? this.durationHint
+      : 0;
+
     if (!this.companionAudio) {
-      return this.audio.duration || 0;
+      return Number.isFinite(this.audio.duration) && this.audio.duration > 0
+        ? this.audio.duration
+        : fallbackDuration;
     }
 
-    return this.companionAudio.duration || this.audio.duration || 0;
+    if (Number.isFinite(this.companionAudio.duration) && this.companionAudio.duration > 0) {
+      return this.companionAudio.duration;
+    }
+
+    return Number.isFinite(this.audio.duration) && this.audio.duration > 0
+      ? this.audio.duration
+      : fallbackDuration;
   }
 
   private syncCompanionAudioTime(force = false) {
@@ -633,7 +669,12 @@ export class AudioEngine {
 
     const dashModule = await loadDashModule();
     this.dashPlayer = dashModule.MediaPlayer().create();
-    this.dashPlayer.updateSettings?.({
+    this.configureDashPlayer(this.dashPlayer);
+    return this.dashPlayer;
+  }
+
+  private configureDashPlayer(player: DashPlayerInstance) {
+    player.updateSettings?.({
       streaming: {
         abr: {
           autoSwitchBitrate: {
@@ -653,7 +694,6 @@ export class AudioEngine {
         },
       },
     });
-    return this.dashPlayer;
   }
 
   private async resetDashPlayer() {
@@ -677,6 +717,30 @@ export class AudioEngine {
       this.hlsPlayer = null;
     }
     this.hlsSourceUrl = null;
+  }
+
+  private resetCrossfadeStreamPlayers() {
+    if (this.crossfadeDashPlayer) {
+      try {
+        this.crossfadeDashPlayer.reset();
+      } catch {
+        // Ignore crossfade DASH cleanup failures.
+      }
+      this.crossfadeDashPlayer = null;
+    }
+
+    if (this.crossfadeHlsPlayer) {
+      try {
+        this.crossfadeHlsPlayer.destroy();
+      } catch {
+        // Ignore crossfade HLS cleanup failures.
+      }
+      this.crossfadeHlsPlayer = null;
+    }
+
+    this.crossfadeStreamType = null;
+    this.crossfadeStreamUrl = null;
+    this.crossfadeSourceVideoQualityPreference = null;
   }
 
   private waitForCanPlay(media: HTMLMediaElement, timeoutMs = 3000, label = "Media stream") {
@@ -959,14 +1023,88 @@ export class AudioEngine {
     await this.waitForCanPlay(this.audio, 5000, "HLS stream");
   }
 
+  private async attachCrossfadeStreamSource(source: PlaybackSource, mediaElement: HTMLMediaElement) {
+    this.crossfadeStreamType = source.type;
+    this.crossfadeStreamUrl = source.url;
+    this.crossfadeSourceVideoQualityPreference = source.videoQualityPreference ?? null;
+
+    if (source.type === "dash") {
+      const dashModule = await loadDashModule();
+      const player = dashModule.MediaPlayer().create();
+      this.configureDashPlayer(player);
+      if (typeof player.setPlaybackRate === "function") {
+        player.setPlaybackRate(mediaElement.playbackRate);
+      }
+      this.crossfadeDashPlayer = player;
+      player.initialize(mediaElement, source.url, false);
+      this.applyVideoQualityPreferenceToPlayer(player, null, source.videoQualityPreference ?? null);
+      return;
+    }
+
+    if (source.type === "hls") {
+      const preference = source.videoQualityPreference ?? this.getActiveVideoQualityPreference();
+      const canPlayNativeHls =
+        Boolean(mediaElement.canPlayType("application/vnd.apple.mpegurl")) ||
+        Boolean(mediaElement.canPlayType("audio/mpegurl"));
+
+      if (canPlayNativeHls && preference === "auto") {
+        mediaElement.src = source.url;
+        mediaElement.load();
+        return;
+      }
+
+      const Hls = (await loadHlsModule()).default;
+      if (!Hls.isSupported()) {
+        throw new Error("HLS playback is not supported");
+      }
+
+      const hls = new Hls({
+        abrBandWidthFactor: 0.7,
+        abrBandWidthUpFactor: 0.55,
+        abrEwmaDefaultEstimate: 1_000_000,
+        autoStartLoad: false,
+        backBufferLength: 90,
+        enableWorker: true,
+        lowLatencyMode: false,
+        maxBufferLength: 60,
+        maxMaxBufferLength: 120,
+        maxLoadingDelay: 4,
+        maxStarvationDelay: 4,
+        startLevel: 0,
+        startFragPrefetch: true,
+      });
+      this.crossfadeHlsPlayer = hls;
+      hls.on?.(Hls.Events.MANIFEST_PARSED, () => {
+        this.applyVideoQualityPreferenceToPlayer(null, hls, source.videoQualityPreference ?? null);
+      });
+      hls.attachMedia?.(mediaElement);
+      hls.loadSource?.(source.url);
+      hls.startLoad?.();
+      this.applyVideoQualityPreferenceToPlayer(null, hls, source.videoQualityPreference ?? null);
+    }
+  }
+
   private getActiveVideoQualityPreference() {
     return this.sourceVideoQualityPreference ?? getVideoQualityPreference();
   }
 
+  private applyVideoQualityPreferenceToPlayer(
+    dashPlayer: DashPlayerInstance | null,
+    hlsPlayer: HlsPlayerInstance | null,
+    preferenceOverride: VideoQualityPreference | null = null,
+  ) {
+    const preference = preferenceOverride ?? this.getActiveVideoQualityPreference();
+    applyDashVideoQualityPreference(dashPlayer, preference);
+    applyHlsVideoQualityPreference(hlsPlayer, preference);
+  }
+
   private applyVideoQualityPreference() {
-    const preference = this.getActiveVideoQualityPreference();
-    applyDashVideoQualityPreference(this.dashPlayer, preference);
-    applyHlsVideoQualityPreference(this.hlsPlayer, preference);
+    this.applyVideoQualityPreferenceToPlayer(this.dashPlayer, this.hlsPlayer);
+  }
+
+  private getReplayGainTarget(replayGain = this.replayGain, peak = this.peak) {
+    const gain = Math.pow(10, replayGain / 20);
+    return Math.min(gain, 1 / peak);
   }
 
   preparePlayback() {
@@ -1050,7 +1188,8 @@ export class AudioEngine {
   private checkCrossfade() {
     if (this.crossfadeDuration <= 0 || this.isCrossfading || this.crossfadeRequested) return;
     if (typeof document !== "undefined" && document.hidden && this.isAppleTouchDirectAudioPlayback()) return;
-    const remaining = (this.audio.duration || 0) - this.audio.currentTime;
+    const duration = this.getActiveDuration();
+    const remaining = duration - this.getActiveProgressTime();
     if (remaining > 0 && remaining <= this.crossfadeDuration && !this.audio.paused) {
       this.crossfadeRequested = true;
       this.onCrossfadeNeeded?.();
@@ -1362,6 +1501,12 @@ export class AudioEngine {
       window.clearInterval(this.crossfadeIntervalId);
       this.crossfadeIntervalId = null;
     }
+    if (this.crossfadeAnimationFrameId !== null) {
+      if (typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(this.crossfadeAnimationFrameId);
+      }
+      this.crossfadeAnimationFrameId = null;
+    }
     this.crossfadeId++;
 
     const shouldRestorePrimaryGain = Boolean(
@@ -1374,14 +1519,19 @@ export class AudioEngine {
     }
     this.crossfadeSource?.disconnect();
     this.crossfadeGainNode?.disconnect();
+    this.resetCrossfadeStreamPlayers();
     this.crossfadeAudio = null;
     this.crossfadeSource = null;
     this.crossfadeGainNode = null;
     this.crossfadeMediaElementKind = null;
+    this.crossfadeDurationHint = 0;
+    this.crossfadeSourceVideoQualityPreference = null;
     this.crossfadeRequested = false;
     this.isCrossfading = false;
-    this.audio.volume = this.crossfadePrimaryVolume;
     if (shouldRestorePrimaryGain) {
+      if (!this.companionAudio) {
+        this.audio.volume = this.outputVolume;
+      }
       this.applyReplayGain();
     }
   }
@@ -1392,8 +1542,12 @@ export class AudioEngine {
    */
   async crossfadeInto(source: PlaybackSource, replayGain = 0, peak = 1) {
     this.crossfadeRequested = false;
+    const incomingDurationHint = Number.isFinite(source.duration) && source.duration > 0
+      ? source.duration
+      : 0;
+    this.crossfadeDurationHint = incomingDurationHint;
 
-    if (source.audioUrl || source.type === "dash" || source.type === "hls" || this.dashSourceUrl || this.hlsSourceUrl) {
+    if (source.audioUrl) {
       await this.load(source, replayGain, peak);
       await this.play();
       return;
@@ -1423,9 +1577,22 @@ export class AudioEngine {
     this.crossfadeAudio.crossOrigin = this.getMediaElementCrossOrigin(source);
     this.crossfadeAudio.preload = "auto";
     this.crossfadeAudio.playbackRate = this.audio.playbackRate;
-    this.crossfadeAudio.src = source.url;
     this.crossfadeAudio.volume = this.audio.volume;
-    this.crossfadeAudio.load();
+
+    if (source.type === "direct") {
+      this.crossfadeAudio.src = source.url;
+      this.crossfadeAudio.load();
+    } else {
+      try {
+        await this.attachCrossfadeStreamSource(source, this.crossfadeAudio);
+      } catch (error) {
+        this.reportWebAudioEffectsUnavailable(error);
+        this.abortCrossfade();
+        await this.load(source, replayGain, peak);
+        await this.play();
+        return;
+      }
+    }
 
     // Create gain for crossfade audio
     this.crossfadeGainNode = this.audioContext.createGain();
@@ -1453,8 +1620,8 @@ export class AudioEngine {
     if (this.crossfadeId !== currentCrossfadeId) return;
 
     // Apply replay gain to new track
-    const gain = Math.pow(10, replayGain / 20);
-    const clampedGain = Math.min(gain, 1 / peak);
+    const currentTrackGain = this.getReplayGainTarget();
+    const clampedGain = this.getReplayGainTarget(replayGain, peak);
 
     // Start playing crossfade audio
     try {
@@ -1479,13 +1646,12 @@ export class AudioEngine {
     if (this.gainNode) {
       const currentGainParam = this.gainNode.gain;
       const fadeOutCurve = new Float32Array(curvePoints);
-      const startGainSize = currentGainParam.value;
       for (let i = 0; i < curvePoints; i++) {
-        const t = i / (curvePoints - 1);
-        fadeOutCurve[i] = startGainSize * Math.cos(t * Math.PI / 2);
+        const { fadeOut } = getEqualPowerFadeGains(i / (curvePoints - 1));
+        fadeOutCurve[i] = currentTrackGain * fadeOut;
       }
       currentGainParam.cancelScheduledValues(now);
-      currentGainParam.setValueAtTime(startGainSize, now);
+      currentGainParam.setValueAtTime(currentTrackGain, now);
       currentGainParam.setValueCurveAtTime(fadeOutCurve, now, fadeDuration);
       currentGainParam.setValueAtTime(0, fadeEndTime);
     }
@@ -1494,8 +1660,8 @@ export class AudioEngine {
     const incomingGainParam = this.crossfadeGainNode.gain;
     const fadeInCurve = new Float32Array(curvePoints);
     for (let i = 0; i < curvePoints; i++) {
-      const t = i / (curvePoints - 1);
-      fadeInCurve[i] = clampedGain * Math.sin(t * Math.PI / 2);
+      const { fadeIn } = getEqualPowerFadeGains(i / (curvePoints - 1));
+      fadeInCurve[i] = clampedGain * fadeIn;
     }
     incomingGainParam.cancelScheduledValues(now);
     incomingGainParam.setValueAtTime(0, now);
@@ -1505,16 +1671,15 @@ export class AudioEngine {
     // After fade completes, swap audio elements
     this.crossfadeTimeout = window.setTimeout(() => {
       if (this.crossfadeId === currentCrossfadeId) {
+        this.durationHint = this.crossfadeDurationHint;
         this.finalizeSwap(replayGain, peak);
       }
     }, (fadeDuration * 1000) + CROSSFADE_FINALIZE_PAD_MS);
   }
 
   private finalizeSwap(replayGain: number, peak: number) {
-    // Stop old audio
+    // Swap first so old-element cleanup cannot emit primary playback events.
     const previousAudio = this.audio;
-    this.audio.pause();
-    this.audio.src = "";
 
     // Disconnect old source
     this.source?.disconnect();
@@ -1527,8 +1692,7 @@ export class AudioEngine {
 
       // Reconnect to main gain node
       this.gainNode!.gain.cancelScheduledValues(this.audioContext.currentTime);
-      const gain = Math.pow(10, replayGain / 20);
-      const targetGain = Math.min(gain, 1 / peak);
+      const targetGain = this.getReplayGainTarget(replayGain, peak);
       this.gainNode!.gain.setValueAtTime(targetGain, this.audioContext.currentTime);
 
       this.transferPrimaryMediaElementHost(previousAudio, this.crossfadeAudio);
@@ -1536,6 +1700,31 @@ export class AudioEngine {
       this.source = this.crossfadeSource;
       this.audio = this.crossfadeAudio;
       this.primaryMediaElementKind = this.crossfadeMediaElementKind ?? this.primaryMediaElementKind;
+      const previousDashPlayer = this.dashPlayer;
+      const previousHlsPlayer = this.hlsPlayer;
+      this.dashPlayer = this.crossfadeDashPlayer;
+      this.hlsPlayer = this.crossfadeHlsPlayer;
+      this.dashSourceUrl = this.crossfadeStreamType === "dash" ? this.crossfadeStreamUrl : null;
+      this.hlsSourceUrl = this.crossfadeStreamType === "hls" ? this.crossfadeStreamUrl : null;
+      this.sourceVideoQualityPreference = this.crossfadeSourceVideoQualityPreference;
+      this.crossfadeDashPlayer = null;
+      this.crossfadeHlsPlayer = null;
+      this.crossfadeStreamType = null;
+      this.crossfadeStreamUrl = null;
+      this.crossfadeSourceVideoQualityPreference = null;
+      this.applyVideoQualityPreference();
+      try {
+        previousDashPlayer?.reset();
+      } catch {
+        // Ignore old DASH cleanup failures after a successful swap.
+      }
+      try {
+        previousHlsPlayer?.destroy();
+      } catch {
+        // Ignore old HLS cleanup failures after a successful swap.
+      }
+      previousAudio.pause();
+      previousAudio.src = "";
 
       // Re-setup listeners on new primary audio
       if (!this.audio.paused) {
@@ -1552,6 +1741,8 @@ export class AudioEngine {
     this.crossfadeSource = null;
     this.crossfadeGainNode = null;
     this.crossfadeMediaElementKind = null;
+    this.crossfadeDurationHint = 0;
+    this.crossfadeSourceVideoQualityPreference = null;
     this.crossfadeIntervalId = null;
     this.crossfadeRequested = false;
     this.isCrossfading = false;
@@ -1560,6 +1751,9 @@ export class AudioEngine {
   async load(source: PlaybackSource, replayGain = 0, peak = 1) {
     this.abortCrossfade();
     await this.preloadSourceType(source.type);
+    this.durationHint = Number.isFinite(source.duration) && source.duration > 0
+      ? source.duration
+      : 0;
     this.sourceVideoQualityPreference = source.videoQualityPreference ?? null;
     this.replacePrimaryMediaElement(getPreferredPrimaryMediaElementKind(source), source);
     this.bypassWebAudioForCurrentSource = this.shouldBypassWebAudioForSource(source);
@@ -1671,8 +1865,7 @@ export class AudioEngine {
         settled = true;
         if (this.gainNode && this.audioContext) {
           const now = this.audioContext.currentTime;
-          const gain = Math.pow(10, this.replayGain / 20);
-          const clampedGain = Math.min(gain, 1 / this.peak);
+          const clampedGain = this.getReplayGainTarget();
           this.gainNode.gain.setValueAtTime(0, now);
           this.gainNode.gain.exponentialRampToValueAtTime(clampedGain || 0.001, now + 0.1);
         }
@@ -1689,9 +1882,7 @@ export class AudioEngine {
 
   private applyReplayGain() {
     if (!this.gainNode) return;
-    const gain = Math.pow(10, this.replayGain / 20);
-    const clampedGain = Math.min(gain, 1 / this.peak);
-    this.gainNode.gain.value = clampedGain;
+    this.gainNode.gain.value = this.getReplayGainTarget();
   }
 
   async play() {
@@ -1708,8 +1899,7 @@ export class AudioEngine {
 
     if (this.gainNode && this.audioContext) {
       const now = this.audioContext.currentTime;
-      const gain = Math.pow(10, this.replayGain / 20);
-      const clampedGain = Math.min(gain, 1 / this.peak);
+      const clampedGain = this.getReplayGainTarget();
       this.gainNode.gain.setValueAtTime(0, now);
       this.gainNode.gain.exponentialRampToValueAtTime(clampedGain || 0.001, now + 0.1);
     }
@@ -1795,10 +1985,26 @@ export class AudioEngine {
 
   setVolume(volume: number) {
     const nextVolume = Math.max(0, Math.min(1, volume));
-    this.audio.volume = this.companionAudio ? 0 : nextVolume;
-    if (this.crossfadeAudio) {
-      this.crossfadeAudio.volume = nextVolume;
+    const previousOutputVolume = this.outputVolume;
+    this.outputVolume = nextVolume;
+
+    if (this.crossfadeAudio && this.isCrossfading && !this.crossfadeSource && !this.crossfadeGainNode) {
+      const previousPrimaryTarget = this.crossfadePrimaryVolume > 0 ? this.crossfadePrimaryVolume : previousOutputVolume;
+      const previousIncomingTarget = this.crossfadeIncomingTargetVolume > 0 ? this.crossfadeIncomingTargetVolume : previousOutputVolume;
+      const primaryFadeGain = previousPrimaryTarget > 0 ? Math.max(0, Math.min(1, this.audio.volume / previousPrimaryTarget)) : 0;
+      const incomingFadeGain = previousIncomingTarget > 0 ? Math.max(0, Math.min(1, this.crossfadeAudio.volume / previousIncomingTarget)) : 0;
+
+      this.crossfadePrimaryVolume = nextVolume;
+      this.crossfadeIncomingTargetVolume = nextVolume;
+      this.audio.volume = nextVolume * primaryFadeGain;
+      this.crossfadeAudio.volume = nextVolume * incomingFadeGain;
+    } else {
+      this.audio.volume = this.companionAudio ? 0 : nextVolume;
+      if (this.crossfadeAudio) {
+        this.crossfadeAudio.volume = nextVolume;
+      }
     }
+
     if (this.companionAudio) {
       this.companionAudio.volume = nextVolume;
     }
@@ -1983,10 +2189,15 @@ export class AudioEngine {
     this.isCrossfading = true;
     this.crossfadeRequested = false;
     const currentCrossfadeId = ++this.crossfadeId;
+    const incomingDurationHint = Number.isFinite(source.duration) && source.duration > 0
+      ? source.duration
+      : 0;
+    this.crossfadeDurationHint = incomingDurationHint;
     const nextPrimaryMediaElementKind = getPreferredPrimaryMediaElementKind(source);
     this.crossfadeMediaElementKind = nextPrimaryMediaElementKind;
-    this.crossfadePrimaryVolume = this.audio.volume;
-    this.crossfadeIncomingTargetVolume = this.getEffectiveOutputVolume();
+    this.crossfadePrimaryVolume = this.getEffectiveOutputVolume();
+    this.crossfadeIncomingTargetVolume = this.crossfadePrimaryVolume;
+    this.audio.volume = this.crossfadePrimaryVolume;
 
     this.crossfadeAudio = this.createPrimaryMediaElement(nextPrimaryMediaElementKind);
     this.copyPrimaryMediaElementPresentation(this.crossfadeAudio, this.audio);
@@ -2044,7 +2255,23 @@ export class AudioEngine {
       ? performance.now()
       : Date.now();
 
+    const finishTicking = () => {
+      if (this.crossfadeIntervalId !== null) {
+        window.clearInterval(this.crossfadeIntervalId);
+        this.crossfadeIntervalId = null;
+      }
+      if (this.crossfadeAnimationFrameId !== null) {
+        if (typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(this.crossfadeAnimationFrameId);
+        }
+        this.crossfadeAnimationFrameId = null;
+      }
+    };
+
+    const canAnimateWithRaf = typeof requestAnimationFrame === "function" && typeof cancelAnimationFrame === "function";
+
     const tick = () => {
+      this.crossfadeAnimationFrameId = null;
       if (this.crossfadeId !== currentCrossfadeId || !this.crossfadeAudio) {
         return;
       }
@@ -2053,35 +2280,42 @@ export class AudioEngine {
         ? performance.now()
         : Date.now();
       const progress = Math.min(1, Math.max(0, (now - fadeStart) / fadeDurationMs));
-      const fadeOutGain = Math.cos(progress * Math.PI / 2);
-      const fadeInGain = Math.sin(progress * Math.PI / 2);
+      const { fadeOut: fadeOutGain, fadeIn: fadeInGain } = getEqualPowerFadeGains(progress);
       this.audio.volume = this.crossfadePrimaryVolume * fadeOutGain;
       this.crossfadeAudio.volume = this.crossfadeIncomingTargetVolume * fadeInGain;
 
       if (progress >= 1) {
-        if (this.crossfadeIntervalId !== null) {
-          window.clearInterval(this.crossfadeIntervalId);
-          this.crossfadeIntervalId = null;
-        }
+        finishTicking();
         this.finalizeMediaElementCrossfade();
+        return;
+      }
+
+      if (canAnimateWithRaf) {
+        this.crossfadeAnimationFrameId = requestAnimationFrame(tick);
       }
     };
 
     tick();
-    this.crossfadeIntervalId = window.setInterval(tick, MEDIA_ELEMENT_CROSSFADE_INTERVAL_MS);
+    if (canAnimateWithRaf && this.crossfadeAnimationFrameId === null) {
+      this.crossfadeAnimationFrameId = requestAnimationFrame(tick);
+    }
+    if (!canAnimateWithRaf) {
+      this.crossfadeIntervalId = window.setInterval(tick, MEDIA_ELEMENT_CROSSFADE_INTERVAL_MS);
+    }
   }
 
   private finalizeMediaElementCrossfade() {
     const previousAudio = this.audio;
-    previousAudio.pause();
-    previousAudio.src = "";
-    previousAudio.load();
 
     if (this.crossfadeAudio) {
       this.transferPrimaryMediaElementHost(previousAudio, this.crossfadeAudio);
       this.audio = this.crossfadeAudio;
       this.primaryMediaElementKind = this.crossfadeMediaElementKind ?? this.primaryMediaElementKind;
-      this.audio.volume = this.crossfadeIncomingTargetVolume;
+      this.audio.volume = this.outputVolume;
+      this.durationHint = this.crossfadeDurationHint;
+      previousAudio.pause();
+      previousAudio.src = "";
+      previousAudio.load();
 
       if (!this.audio.paused) {
         this.startProgressUpdates();
@@ -2093,9 +2327,16 @@ export class AudioEngine {
     this.crossfadeSource = null;
     this.crossfadeGainNode = null;
     this.crossfadeMediaElementKind = null;
+    this.crossfadeDurationHint = 0;
     if (this.crossfadeIntervalId !== null) {
       window.clearInterval(this.crossfadeIntervalId);
       this.crossfadeIntervalId = null;
+    }
+    if (this.crossfadeAnimationFrameId !== null) {
+      if (typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(this.crossfadeAnimationFrameId);
+      }
+      this.crossfadeAnimationFrameId = null;
     }
     this.crossfadeRequested = false;
     this.isCrossfading = false;

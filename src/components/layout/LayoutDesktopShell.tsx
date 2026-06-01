@@ -141,46 +141,49 @@ export function LayoutDesktopShell({
         </div>
       </ResizablePanel>
 
-      {showRightPanelHandle ? (
-        <ResizableHandle
-          className="relative z-50 -mx-1 w-2 touch-none cursor-col-resize bg-transparent transition-colors"
-          hitAreaMargins={{ fine: 5, coarse: 14 }}
-          onDragging={handleRightHandleDragging}
-        />
+      {shouldRenderRightPanel ? (
+        <>
+          <ResizableHandle
+            className={cn(
+              "relative z-50 -mx-1 w-2 touch-none cursor-col-resize bg-transparent transition-all",
+              !shouldShowRightPanel && "pointer-events-none w-0 opacity-0"
+            )}
+            hitAreaMargins={{ fine: 5, coarse: 14 }}
+            onDragging={handleRightHandleDragging}
+          />
+          <ResizablePanel
+            id="app-shell-right-panel"
+            order={3}
+            ref={rightPanelRef}
+            defaultSize={effectiveRightPanelDefaultSize}
+            minSize={rightPanelMinSize}
+            maxSize={rightPanelMaxSize}
+            collapsible={true}
+            collapsedSize={0}
+            className={cn("overflow-hidden", isRightPanelDragging ? "" : "transition-[flex]")}
+            style={isRightPanelDragging
+              ? undefined
+              : {
+                  transitionDuration: "620ms",
+                  transitionTimingFunction: shouldShowRightPanel
+                    ? "cubic-bezier(0.22,1,0.36,1)"
+                    : "cubic-bezier(0.4,0,0.2,1)",
+                }}
+            onCollapse={handleRightPanelCollapse}
+            onExpand={handleRightPanelExpand}
+            onResize={handleRightPanelResize}
+          >
+            <div
+              className="h-full min-w-0 w-full"
+              style={{ minWidth: `${rightPanelMinWidth}px` }}
+            >
+              <Suspense fallback={null}>
+                <DeferredRightPanel presentation="docked" />
+              </Suspense>
+            </div>
+          </ResizablePanel>
+        </>
       ) : null}
-      <ResizablePanel
-        id="app-shell-right-panel"
-        order={3}
-        ref={rightPanelRef}
-        defaultSize={effectiveRightPanelDefaultSize}
-        minSize={rightPanelMinSize}
-        maxSize={rightPanelMaxSize}
-        collapsible={true}
-        collapsedSize={0}
-        className={isRightPanelDragging ? "" : "transition-[flex]"}
-        style={isRightPanelDragging
-          ? undefined
-          : {
-              transitionDuration: "620ms",
-              transitionTimingFunction: shouldShowRightPanel
-                ? "cubic-bezier(0.22,1,0.36,1)"
-                : "cubic-bezier(0.4,0,0.2,1)",
-            }}
-        onCollapse={handleRightPanelCollapse}
-        onExpand={handleRightPanelExpand}
-        onResize={handleRightPanelResize}
-      >
-        <div
-          className="h-full min-w-0 w-full"
-          style={{ minWidth: shouldShowRightPanel ? `${rightPanelMinWidth}px` : "0px" }}
-        >
-          {shouldRenderRightPanel ? (
-            <Suspense fallback={null}>
-              <DeferredRightPanel presentation="docked" />
-            </Suspense>
-          ) : null}
-        </div>
-      </ResizablePanel>
     </ResizablePanelGroup>
   );
 }

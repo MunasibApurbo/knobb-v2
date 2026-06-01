@@ -401,15 +401,13 @@ export default defineConfig(() => ({
           if (id.includes("framer-motion")) return "motion";
           if (id.includes("@supabase/")) return "supabase";
           if (id.includes("@uimaxbai/am-lyrics")) return "lyrics";
-          if (id.includes("recharts")) return "charts";
           if (id.includes("react-router-dom")) return "router";
           if (id.includes("lucide-react")) return "icons";
           if (
             id.includes("date-fns") ||
             id.includes("clsx") ||
             id.includes("tailwind-merge") ||
-            id.includes("class-variance-authority") ||
-            id.includes("zod")
+            id.includes("class-variance-authority")
           ) {
             return "utils";
           }

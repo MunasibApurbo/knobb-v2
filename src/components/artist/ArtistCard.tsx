@@ -24,6 +24,7 @@ import { getControlHover, getControlTap, getMotionProfile } from "@/lib/ui/motio
 import { buildArtistPath } from "@/lib/ui/mediaNavigation";
 import { warmArtistPageData } from "@/lib/api/musicApi";
 import { preloadRouteModule } from "@/lib/navigation/routePreload";
+import { preloadArtistData } from "@/hooks/data/useArtistPageData";
 import { toast } from "sonner";
 
 const LIGHTWEIGHT_CONTROL_CLASS = "bg-black/42 shadow-lg backdrop-blur-0";
@@ -32,7 +33,7 @@ export interface ArtistCardProps {
   id: number | string;
   name: string;
   imageUrl: string;
-  source?: "tidal" | "youtube-music";
+  source?: "tidal" | "qobuz" | "youtube-music";
   className?: string;
   isPriority?: boolean;
   lightweight?: boolean;
@@ -42,7 +43,7 @@ export const ArtistCard = memo(function ArtistCard({
   id,
   name,
   imageUrl,
-  source = typeof id === "string" ? "youtube-music" : "tidal",
+  source = typeof id === "string" ? "youtube-music" : "qobuz",
   className = "",
   isPriority,
   lightweight = false,
@@ -56,7 +57,7 @@ export const ArtistCard = memo(function ArtistCard({
   const controlTransition = lightweight ? undefined : motionProfile.spring.control;
   const { isFavorite, toggleFavorite } = useFavoriteArtists();
   const { user } = useAuth();
-  const favorite = typeof id === "number" && source === "tidal" ? isFavorite(id) : false;
+  const favorite = typeof id === "number" && source === "qobuz" ? isFavorite(id) : false;
   const resolvedImageUrl = useResolvedArtistImage(
     typeof id === "number" ? id : undefined,
     imageUrl,
@@ -65,7 +66,10 @@ export const ArtistCard = memo(function ArtistCard({
   const artistPath = buildArtistPath(id, name, source);
   const preloadArtistRoute = () => {
     void preloadRouteModule(artistPath);
-    if (typeof id === "number" && source === "tidal") {
+    if (name) {
+      void preloadArtistData(name, String(id));
+    }
+    if (typeof id === "number" && source === "qobuz") {
       void warmArtistPageData(id);
     }
   };
@@ -79,7 +83,7 @@ export const ArtistCard = memo(function ArtistCard({
       return;
     }
 
-    if (typeof id !== "number" || source !== "tidal") {
+    if (typeof id !== "number" || source !== "qobuz") {
       toast.error("Saving favorite artists is currently available for catalog artists only");
       return;
     }
@@ -113,11 +117,12 @@ export const ArtistCard = memo(function ArtistCard({
       className={className}
       hoverProfile={lightweight ? "static" : "auto"}
     >
-      <div className="relative aspect-square w-full overflow-hidden bg-muted shadow-sm">
+      <div className="relative aspect-square w-full overflow-hidden bg-muted">
         <img
           src={resolvedImageUrl}
           alt={name}
           loading={isPriority ? "eager" : "lazy"}
+          fetchPriority={isPriority ? "high" : "auto"}
           decoding="async"
           draggable={false}
           className={MEDIA_CARD_ARTWORK_CLASS}
@@ -135,7 +140,7 @@ export const ArtistCard = memo(function ArtistCard({
           whileTap={controlTap}
           transition={controlTransition}
         >
-          <Play className={`${MEDIA_CARD_ACTION_ICON_CLASS} fill-current ml-0.5`} />
+          <Play className={`${MEDIA_CARD_ACTION_ICON_CLASS} fill-current ml-0.5`} absoluteStrokeWidth />
         </motion.button>
 
         <motion.button
@@ -147,7 +152,7 @@ export const ArtistCard = memo(function ArtistCard({
           whileTap={controlTap}
           transition={controlTransition}
         >
-          <Heart className={`${MEDIA_CARD_ACTION_ICON_CLASS} ${favorite ? "fill-current" : ""}`} />
+          <Heart className={`${MEDIA_CARD_ACTION_ICON_CLASS} ${favorite ? "fill-current" : ""}`} absoluteStrokeWidth />
         </motion.button>
       </div>
 

@@ -4,20 +4,22 @@ import { PlayHistoryEntry } from "@/hooks/library/usePlayHistory";
 import { fetchEditorsPicks, getSeedEditorsPicks } from "@/lib/api/editorsPicks";
 import { createNewReleaseNotification } from "@/lib/utils/notifications";
 import {
-  getArtistAlbums,
-  getArtistPopularTracks,
-  getRecommendations,
-  searchAlbums,
-  searchArtists,
-  searchTracks,
-  getSimilarAlbums,
-  getSimilarArtists,
   getTidalImageUrl,
   TidalAlbum,
   TidalArtist,
   TidalTrack,
-  tidalTrackToAppTrack,
 } from "@/lib/api/musicApi";
+import {
+  getQobuzArtistAlbums,
+  getQobuzArtistPopularTracks,
+  getQobuzTrackRecommendations,
+  searchQobuzAlbums,
+  searchQobuzArtists,
+  searchQobuzTracks,
+  getQobuzSimilarAlbums,
+  getQobuzRelatedArtists,
+  qobuzTrackToAppTrack,
+} from "@/lib/api/qobuzCatalogApi";
 import { filterPlayableTracks } from "@/lib/audio/trackPlayback";
 import { Track } from "@/types/music";
 import { buildTrackKey } from "@/lib/utils/librarySources";
@@ -27,7 +29,7 @@ export type HomeArtist = {
   id: number | string;
   name: string;
   imageUrl: string;
-  source?: "tidal" | "youtube-music";
+  source?: "qobuz" | "youtube-music";
 };
 
 export type HomeAlbum = {
@@ -37,7 +39,7 @@ export type HomeAlbum = {
   artistId?: number | string;
   coverUrl: string;
   releaseDate?: string;
-  source?: "tidal" | "youtube-music";
+  source?: "qobuz" | "youtube-music";
 };
 
 type SecondaryHomeRecommendations = {
@@ -73,16 +75,27 @@ const sanitizeHomeFeedSnapshot = (snapshot: HomeFeedSnapshot): HomeFeedSnapshot 
   recentTracks: sanitizeTrackRecords(snapshot.recentTracks),
 });
 
-const HOME_FEEDS_CACHE_VERSION = 4;
+const HOME_FEEDS_CACHE_VERSION = 5;
 const HOME_FEEDS_CACHE_TTL_MS = 1000 * 60 * 30;
 const HOME_FEEDS_STORAGE_PREFIX = "knobb-home-feeds";
 const homeFeedSnapshotMemory = new Map<string, HomeFeedSnapshot>();
 const preloadedHomeFeedArtwork = new Set<string>();
+const HOME_FEED_CARD_LIMIT = 72;
+const HOME_FEED_SOURCE_LIMIT = 96;
+const HOME_FEED_SEED_ARTIST_LIMIT = 12;
 const HOME_DISCOVERY_QUERIES = [
   "new releases 2026",
+  "qobuz hi-res new releases",
   "pop hits 2026",
+  "qobuz essentials",
   "indie alternative essentials",
   "global music hits",
+  "r&b discoveries",
+  "electronic essentials",
+  "jazz new releases",
+  "metal new releases",
+  "classical essentials",
+  "soundtrack essentials",
 ] as const;
 
 const getTrackHistoryKey = (track: Track) => {
@@ -156,14 +169,14 @@ const mapHomeAlbum = (album: TidalAlbum): HomeAlbum => ({
   artistId: album.artist?.id || album.artists?.[0]?.id,
   coverUrl: getAlbumCoverUrl(album),
   releaseDate: album.releaseDate,
-  source: "tidal",
+  source: "qobuz",
 });
 
 const mapHomeArtist = (artist: TidalArtist): HomeArtist => ({
   id: artist.id,
   name: artist.name,
   imageUrl: getArtistImageUrl(artist),
-  source: "tidal",
+  source: "qobuz",
 });
 
 const EMPTY_SECONDARY_RECOMMENDATIONS: SecondaryHomeRecommendations = {
@@ -246,17 +259,17 @@ const buildSeedHomeFeedSnapshot = (): Pick<
   HomeFeedSnapshot,
   "recommendedArtists" | "recommendedAlbums" | "recommendedTracks" | "newReleases" | "recentTracks"
 > => {
-  const fallbackAlbums = FALLBACK_HOME_SEED_ALBUMS.slice(0, 20);
+  const fallbackAlbums = FALLBACK_HOME_SEED_ALBUMS.slice(0, HOME_FEED_CARD_LIMIT);
 
   return {
-    recommendedArtists: buildFallbackArtistsFromAlbums(fallbackAlbums).slice(0, 20),
+    recommendedArtists: buildFallbackArtistsFromAlbums(fallbackAlbums).slice(0, HOME_FEED_CARD_LIMIT),
     recommendedArtistsPersonalized: false,
     recommendedAlbums: fallbackAlbums,
     recommendedAlbumsPersonalized: false,
     recommendedTracks: [],
     newReleases: [...fallbackAlbums]
       .sort((a, b) => new Date(b.releaseDate || 0).getTime() - new Date(a.releaseDate || 0).getTime())
-      .slice(0, 20),
+      .slice(0, HOME_FEED_CARD_LIMIT),
     recentTracks: [],
   };
 };
@@ -329,7 +342,7 @@ const interleaveTrackGroups = (groups: TidalTrack[][]): Track[] => {
 
   for (let i = 0; i < maxLen; i += 1) {
     for (const group of nonEmpty) {
-      if (i < group.length) interleaved.push(tidalTrackToAppTrack(group[i]));
+      if (i < group.length) interleaved.push(qobuzTrackToAppTrack(group[i]));
     }
   }
 
@@ -406,55 +419,55 @@ export function useHomeFeeds({
   const loadFallbackHomeContent = useCallback(async (refreshSection?: string) => {
     const [editorPicks, discoveryAlbums, discoveryArtists, discoveryTracks] = await Promise.all([
       fetchEditorsPicks().catch(() => [] as HomeAlbum[]),
-      Promise.all(HOME_DISCOVERY_QUERIES.slice(0, 3).map((query) => searchAlbums(query, 8).catch(() => [] as TidalAlbum[]))),
-      Promise.all(HOME_DISCOVERY_QUERIES.slice(1).map((query) => searchArtists(query, 6).catch(() => [] as TidalArtist[]))),
-      Promise.all(HOME_DISCOVERY_QUERIES.map((query) => searchTracks(query, 8).catch(() => [] as TidalTrack[]))),
+      Promise.all(HOME_DISCOVERY_QUERIES.map((query) => searchQobuzAlbums(query, 18).catch(() => [] as TidalAlbum[]))),
+      Promise.all(HOME_DISCOVERY_QUERIES.map((query) => searchQobuzArtists(query, 16).catch(() => [] as TidalArtist[]))),
+      Promise.all(HOME_DISCOVERY_QUERIES.map((query) => searchQobuzTracks(query, 18).catch(() => [] as TidalTrack[]))),
     ]);
 
     const qobuzAlbums = dedupeById(discoveryAlbums.flat().map(mapHomeAlbum))
       .filter((album) => album.coverUrl !== "/placeholder.svg")
-      .slice(0, 20);
+      .slice(0, HOME_FEED_SOURCE_LIMIT);
     const fallbackAlbums = dedupeById([
       ...qobuzAlbums,
       ...(editorPicks.length > 0 ? editorPicks : FALLBACK_HOME_SEED_ALBUMS),
-    ]).slice(0, 20);
+    ]).slice(0, HOME_FEED_CARD_LIMIT);
     const recommendedArtists = rotateForRefresh(
       dedupeById([
         ...discoveryArtists.flat().map(mapHomeArtist),
         ...buildFallbackArtistsFromAlbums(fallbackAlbums),
-      ]).slice(0, 20),
+      ]).slice(0, HOME_FEED_CARD_LIMIT),
       refreshSection === "recartists",
     );
 
     const fallbackArtistIds = recommendedArtists
       .map((artist) => artist.id)
       .filter((artistId): artistId is number => typeof artistId === "number")
-      .slice(0, 4);
+      .slice(0, HOME_FEED_SEED_ARTIST_LIMIT);
     const fallbackTrackGroups = await Promise.all(
       fallbackArtistIds.map((artistId) =>
-        getArtistPopularTracks(artistId, 6).catch(() => [] as TidalTrack[]),
+        getQobuzArtistPopularTracks(artistId, 12).catch(() => [] as TidalTrack[]),
       ),
     );
     const recommendedTracks = rotateForRefresh(
       dedupeById([
         ...interleaveTrackGroups(fallbackTrackGroups),
-        ...filterPlayableTracks(discoveryTracks.flat().map((track) => tidalTrackToAppTrack(track))),
-      ]).slice(0, 20),
+        ...filterPlayableTracks(discoveryTracks.flat().map((track) => qobuzTrackToAppTrack(track))),
+      ]).slice(0, HOME_FEED_CARD_LIMIT),
       refreshSection === "recommended",
     );
 
     const newReleaseCandidates = rotateForRefresh(
       [...fallbackAlbums]
         .sort((a, b) => new Date(b.releaseDate || 0).getTime() - new Date(a.releaseDate || 0).getTime())
-        .slice(0, 20),
+        .slice(0, HOME_FEED_CARD_LIMIT),
       refreshSection === "newreleases",
     );
 
     return {
       recommendedAlbums: rotateForRefresh(fallbackAlbums, refreshSection === "recalbums"),
       recommendedArtists,
-      recommendedAlbumsPersonalized: false,
-      recommendedArtistsPersonalized: false,
+      recommendedAlbumsPersonalized: qobuzAlbums.length > 0,
+      recommendedArtistsPersonalized: discoveryArtists.flat().length > 0,
       recommendedTracks,
       newReleases: newReleaseCandidates,
     };
@@ -483,9 +496,9 @@ export function useHomeFeeds({
 
       try {
         const favoriteAlbumsGroups = await Promise.all(
-          favoriteArtists.slice(0, isInitialPass ? 3 : 4).map(async (artist) => {
+          favoriteArtists.slice(0, isInitialPass ? 8 : 12).map(async (artist) => {
             try {
-              return await getArtistAlbums(artist.artist_id);
+              return await getQobuzArtistAlbums(artist.artist_id);
             } catch {
               return [] as TidalAlbum[];
             }
@@ -503,6 +516,7 @@ export function useHomeFeeds({
             artistId: album.artist?.id || album.artists?.[0]?.id,
             coverUrl: getAlbumCoverUrl(album),
             releaseDate: album.releaseDate,
+            source: "qobuz" as const,
           }))
           .sort((a, b) => new Date(b.releaseDate || 0).getTime() - new Date(a.releaseDate || 0).getTime());
 
@@ -524,7 +538,7 @@ export function useHomeFeeds({
           }
         }
 
-        return rotateForRefresh(uniqueNewReleases.slice(0, 20), refreshSection === "newreleases");
+        return rotateForRefresh(uniqueNewReleases.slice(0, HOME_FEED_CARD_LIMIT), refreshSection === "newreleases");
       } catch (e) {
         console.error("Failed to fetch new releases for favorite artists:", e);
         return [];
@@ -538,9 +552,9 @@ export function useHomeFeeds({
     ): Promise<SecondaryHomeRecommendations> => {
       try {
         const [artistSimilarGroups, artistAlbumGroups, albumSimilarGroups] = await Promise.all([
-          Promise.all(topArtists.map((artist) => typeof artist.id === "number" ? getSimilarArtists(artist.id).catch(() => []) : Promise.resolve([]))),
-          Promise.all(topArtists.map((artist) => typeof artist.id === "number" ? getArtistAlbums(artist.id).catch(() => []) : Promise.resolve([]))),
-          Promise.all(topAlbums.map((album) => typeof album.id === "number" ? getSimilarAlbums(album.id).catch(() => []) : Promise.resolve([]))),
+          Promise.all(topArtists.map((artist) => typeof artist.id === "number" ? getQobuzRelatedArtists(artist.id, HOME_FEED_CARD_LIMIT).catch(() => []) : Promise.resolve([]))),
+          Promise.all(topArtists.map((artist) => typeof artist.id === "number" ? getQobuzArtistAlbums(artist.id).catch(() => []) : Promise.resolve([]))),
+          Promise.all(topAlbums.map((album) => typeof album.id === "number" ? getQobuzSimilarAlbums(album.id, HOME_FEED_CARD_LIMIT).catch(() => []) : Promise.resolve([]))),
         ]);
         if (!isCurrentRequest()) return EMPTY_SECONDARY_RECOMMENDATIONS;
 
@@ -555,6 +569,7 @@ export function useHomeFeeds({
               artist: getPrimaryArtistName(album),
               artistId: album.artist?.id || album.artists?.[0]?.id,
               coverUrl: getAlbumCoverUrl(album),
+              source: "qobuz" as const,
             })),
         );
 
@@ -568,12 +583,13 @@ export function useHomeFeeds({
               id: artist.id,
               name: artist.name,
               imageUrl: getArtistImageUrl(artist),
+              source: "qobuz" as const,
             })),
         );
 
         return {
-          recommendedAlbums: rotateForRefresh(albumCandidates.slice(0, 20), refreshSection === "recalbums"),
-          recommendedArtists: rotateForRefresh(similarArtists.slice(0, 20), refreshSection === "recartists"),
+          recommendedAlbums: rotateForRefresh(albumCandidates.slice(0, HOME_FEED_CARD_LIMIT), refreshSection === "recalbums"),
+          recommendedArtists: rotateForRefresh(similarArtists.slice(0, HOME_FEED_CARD_LIMIT), refreshSection === "recartists"),
           recommendedAlbumsPersonalized: albumCandidates.length > 0,
           recommendedArtistsPersonalized: similarArtists.length > 0,
         };
@@ -584,35 +600,31 @@ export function useHomeFeeds({
     };
 
     try {
-      const historyPromise = userId ? getHistory(isInitialPass ? 120 : 200) : Promise.resolve([] as PlayHistoryEntry[]);
+      const historyPromise = userId ? getHistory(isInitialPass ? 240 : 400) : Promise.resolve([] as PlayHistoryEntry[]);
       const newReleasesTask = loadNewReleases();
       const history = await historyPromise;
       if (!isCurrentRequest()) return;
 
-      const uniqueRecent = dedupeLatestHistoryTracks(history).slice(0, 20);
+      const uniqueRecent = dedupeLatestHistoryTracks(history).slice(0, HOME_FEED_CARD_LIMIT);
       const nextRecentTracks = rotateForRefresh(uniqueRecent, refreshSection === "recent");
-      if (!isInitialPass) {
-        commit(() => {
-          setRecentTracks(nextRecentTracks);
-        });
-      }
 
       if (history.length === 0) {
-        commit(() => {
-          setRecentTracks(nextRecentTracks);
-        });
-        markInitialLoaded();
+        const [nextNewReleases, fallbackContent] = await Promise.all([
+          newReleasesTask,
+          loadFallbackHomeContent(refreshSection),
+        ]);
+        if (!isCurrentRequest()) return;
 
-        void Promise.all([newReleasesTask, loadFallbackHomeContent(refreshSection)]).then(([nextNewReleases, fallbackContent]) => {
-          if (!isCurrentRequest()) return;
-          commit(() => {
-            setNewReleases(nextNewReleases.length > 0 ? nextNewReleases : fallbackContent.newReleases);
-            setRecommendedTracks(fallbackContent.recommendedTracks);
-            setRecommendedAlbums(fallbackContent.recommendedAlbums);
-            setRecommendedArtists(fallbackContent.recommendedArtists);
-            setRecommendedAlbumsPersonalized(fallbackContent.recommendedAlbumsPersonalized);
-            setRecommendedArtistsPersonalized(fallbackContent.recommendedArtistsPersonalized);
-          });
+        commit(() => {
+          setRecentTracks([]);
+          setRecommendedTracks(fallbackContent.recommendedTracks);
+          setNewReleases(nextNewReleases.length > 0 ? nextNewReleases : fallbackContent.newReleases);
+          setRecommendedAlbums(fallbackContent.recommendedAlbums);
+          setRecommendedArtists(fallbackContent.recommendedArtists);
+          setRecommendedAlbumsPersonalized(fallbackContent.recommendedAlbumsPersonalized);
+          setRecommendedArtistsPersonalized(fallbackContent.recommendedArtistsPersonalized);
+          setError(false);
+          setLoaded(true);
         });
         return;
       }
@@ -646,16 +658,24 @@ export function useHomeFeeds({
       const topArtists = Array.from(artistScores.values())
         .filter((artist) => artist.score > 0)
         .sort((a, b) => b.score - a.score)
-        .slice(0, isInitialPass ? 3 : 4);
+        .slice(0, isInitialPass ? 8 : 12);
 
       const topAlbums = Array.from(albumScores.values())
         .filter((album) => album.score > 0)
         .sort((a, b) => b.score - a.score)
-        .slice(0, isInitialPass ? 2 : 3);
+        .slice(0, isInitialPass ? 6 : 8);
 
-      const artistTopTrackGroups = await Promise.all(
-        topArtists.map((artist) => typeof artist.id === "number" ? getArtistPopularTracks(artist.id, isInitialPass ? 8 : 10).catch(() => []) : Promise.resolve([])),
-      );
+      const [artistTopTrackGroups, secondaryRecommendations, nextNewReleases] = await Promise.all([
+        Promise.all(
+          topArtists.map((artist) =>
+            typeof artist.id === "number"
+              ? getQobuzArtistPopularTracks(artist.id, isInitialPass ? 12 : 16).catch(() => [])
+              : Promise.resolve([]),
+          ),
+        ),
+        loadSecondaryRecommendations(history, topArtists, topAlbums),
+        newReleasesTask,
+      ]);
       if (!isCurrentRequest()) return;
 
       let recommendedTrackCandidates = interleaveTrackGroups(artistTopTrackGroups);
@@ -663,9 +683,9 @@ export function useHomeFeeds({
         const mostRecentTidalId = history.find((entry) => typeof entry.tidalId === "number")?.tidalId;
         if (mostRecentTidalId) {
           try {
-            const recommendations = await getRecommendations(mostRecentTidalId);
+            const recommendations = await getQobuzTrackRecommendations(mostRecentTidalId);
             recommendedTrackCandidates = filterPlayableTracks(
-              recommendations.map((track) => tidalTrackToAppTrack(track)),
+              recommendations.map((track) => qobuzTrackToAppTrack(track)),
             );
           } catch {
             recommendedTrackCandidates = [];
@@ -677,54 +697,21 @@ export function useHomeFeeds({
       const filteredTracks = dedupeById(recommendedTrackCandidates).filter(
         (track) => !recentTrackKeys.has(getTrackHistoryKey(track)),
       );
-      const nextRecommendedTracks = rotateForRefresh(filteredTracks.slice(0, 20), refreshSection === "recommended");
-
-      if (isInitialPass) {
-        commit(() => {
-          setRecentTracks(nextRecentTracks);
-          setRecommendedTracks(nextRecommendedTracks);
-        });
-        markInitialLoaded();
-
-        void newReleasesTask.then((nextNewReleases) => {
-          if (!isCurrentRequest()) return;
-          commit(() => {
-            setNewReleases(nextNewReleases);
-          });
-        });
-
-        void loadSecondaryRecommendations(history, topArtists, topAlbums).then((secondaryRecommendations) => {
-          if (!isCurrentRequest()) return;
-          commit(() => {
-            setRecommendedAlbums(secondaryRecommendations.recommendedAlbums);
-            setRecommendedArtists(secondaryRecommendations.recommendedArtists);
-            setRecommendedAlbumsPersonalized(secondaryRecommendations.recommendedAlbumsPersonalized);
-            setRecommendedArtistsPersonalized(secondaryRecommendations.recommendedArtistsPersonalized);
-          });
-        });
-
-        return;
-      }
+      const nextRecommendedTracks = rotateForRefresh(filteredTracks.slice(0, HOME_FEED_CARD_LIMIT), refreshSection === "recommended");
 
       commit(() => {
+        setRecentTracks(nextRecentTracks);
         setRecommendedTracks(nextRecommendedTracks);
-      });
-
-      const [nextNewReleases, secondaryRecommendations] = await Promise.all([
-        newReleasesTask,
-        loadSecondaryRecommendations(history, topArtists, topAlbums),
-      ]);
-      if (!isCurrentRequest()) return;
-
-      commit(() => {
         setNewReleases(nextNewReleases);
         setRecommendedAlbums(secondaryRecommendations.recommendedAlbums);
         setRecommendedArtists(secondaryRecommendations.recommendedArtists);
         setRecommendedAlbumsPersonalized(secondaryRecommendations.recommendedAlbumsPersonalized);
         setRecommendedArtistsPersonalized(secondaryRecommendations.recommendedArtistsPersonalized);
+        setError(false);
+        setLoaded(true);
       });
     } catch (e) {
-      console.error("Failed to load Tidal home feeds:", e);
+      console.error("Failed to load Qobuz home feeds:", e);
       if (isCurrentRequest()) {
         setError(true);
         markInitialLoaded();

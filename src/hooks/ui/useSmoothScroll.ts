@@ -43,8 +43,21 @@ function shouldPreventNestedSmoothing(node: HTMLElement, wrapper: HTMLElement) {
     ].join(", "),
   );
 
-  return Boolean(nestedScrollable && nestedScrollable !== wrapper);
+  if (!nestedScrollable || nestedScrollable === wrapper) {
+    return false;
+  }
+
+  // Only prevent if the nested element actually has scrollable overflow content in either direction
+  const style = window.getComputedStyle(nestedScrollable);
+  const isScrollableY = nestedScrollable.scrollHeight > nestedScrollable.clientHeight &&
+    (style.overflowY === "auto" || style.overflowY === "scroll" || nestedScrollable.getAttribute("data-native-scroll") === "true");
+  const isScrollableX = nestedScrollable.scrollWidth > nestedScrollable.clientWidth &&
+    (style.overflowX === "auto" || style.overflowX === "scroll" || nestedScrollable.getAttribute("data-native-scroll") === "true");
+
+  return isScrollableY || isScrollableX;
 }
+
+type LenisElement = HTMLElement & { __lenis?: LenisInstance };
 
 export function useSmoothScroll({
   contentRef,
@@ -93,6 +106,10 @@ export function useSmoothScroll({
         prevent: (node) => shouldPreventNestedSmoothing(node, wrapper),
       });
 
+      // Expose the Lenis instance on the wrapper DOM element so other components can programmatically trigger scroll resets
+      (wrapper as LenisElement).__lenis = lenis;
+      document.documentElement.classList.add("lenis");
+
       lenis.resize();
 
       if (wrapper.matches(MAIN_SCROLL_VIEWPORT_SELECTOR) && wrapper.scrollTop > 0) {
@@ -123,6 +140,10 @@ export function useSmoothScroll({
       if (frameId) {
         window.cancelAnimationFrame(frameId);
       }
+      if (wrapper) {
+        delete (wrapper as LenisElement).__lenis;
+      }
+      document.documentElement.classList.remove("lenis");
       lenis?.destroy();
     };
   }, [contentRef, enabled, lerp, startDelay, wheelMultiplier, wrapperRef]);

@@ -1,20 +1,19 @@
 import { importPlaylist } from "@/lib/playlist/playlistImport";
 import type { Track } from "@/types/music";
 
-const musicApiMocks = vi.hoisted(() => ({
-  searchTracks: vi.fn(),
-  tidalTrackToAppTrack: vi.fn(),
+const qobuzCatalogApiMocks = vi.hoisted(() => ({
+  searchQobuzTracks: vi.fn(),
+  qobuzTrackToAppTrack: vi.fn(),
 }));
 
-vi.mock("@/lib/api/musicApi", () => ({
-  searchTracks: (...args: unknown[]) => musicApiMocks.searchTracks(...args),
-  tidalTrackToAppTrack: (...args: unknown[]) => musicApiMocks.tidalTrackToAppTrack(...args),
+vi.mock("@/lib/api/qobuzCatalogApi", () => ({
+  searchQobuzTracks: (...args: unknown[]) => qobuzCatalogApiMocks.searchQobuzTracks(...args),
+  qobuzTrackToAppTrack: (...args: unknown[]) => qobuzCatalogApiMocks.qobuzTrackToAppTrack(...args),
 }));
 
 function buildTrack(id: string, title: string, artist: string): Track {
   return {
     id,
-    tidalId: Number(id.replace(/\D+/g, "")) || undefined,
     title,
     artist,
     album: "Album",
@@ -36,9 +35,9 @@ describe("playlistImport", () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
-    musicApiMocks.searchTracks.mockReset();
-    musicApiMocks.tidalTrackToAppTrack.mockReset();
-    musicApiMocks.tidalTrackToAppTrack.mockImplementation((track) =>
+    qobuzCatalogApiMocks.searchQobuzTracks.mockReset();
+    qobuzCatalogApiMocks.qobuzTrackToAppTrack.mockReset();
+    qobuzCatalogApiMocks.qobuzTrackToAppTrack.mockImplementation((track) =>
       buildTrack(String(track.id ?? "1"), track.title ?? "Unknown", track.artist?.name ?? "Unknown"),
     );
     global.fetch = vi.fn();
@@ -49,7 +48,7 @@ describe("playlistImport", () => {
   });
 
   it("parses quoted Spotify CSV cells that contain embedded newlines", async () => {
-    musicApiMocks.searchTracks.mockResolvedValue([
+    qobuzCatalogApiMocks.searchQobuzTracks.mockResolvedValue([
       {
         id: 101,
         title: "Song\nOne",
@@ -75,7 +74,7 @@ describe("playlistImport", () => {
   });
 
   it("reuses identical Spotify lookups while preserving duplicate playlist entries", async () => {
-    musicApiMocks.searchTracks.mockResolvedValue([
+    qobuzCatalogApiMocks.searchQobuzTracks.mockResolvedValue([
       {
         id: 202,
         title: "Repeat Song",
@@ -97,7 +96,7 @@ describe("playlistImport", () => {
       provider: "spotify",
     });
 
-    expect(musicApiMocks.searchTracks).toHaveBeenCalledTimes(1);
+    expect(qobuzCatalogApiMocks.searchQobuzTracks).toHaveBeenCalledTimes(1);
     expect(result.tracks).toHaveLength(3);
     expect(result.tracks.map((track) => track.title)).toEqual([
       "Repeat Song",
@@ -107,7 +106,7 @@ describe("playlistImport", () => {
   });
 
   it("ignores unrelated search results instead of forcing the first track", async () => {
-    musicApiMocks.searchTracks.mockResolvedValue([
+    qobuzCatalogApiMocks.searchQobuzTracks.mockResolvedValue([
       {
         id: 301,
         title: "Completely Different Song",
@@ -138,7 +137,7 @@ describe("playlistImport", () => {
   });
 
   it("prefers the title-matching result even when the first search hit is wrong", async () => {
-    musicApiMocks.searchTracks.mockResolvedValue([
+    qobuzCatalogApiMocks.searchQobuzTracks.mockResolvedValue([
       {
         id: 401,
         title: "Wrong Song",
@@ -171,7 +170,7 @@ describe("playlistImport", () => {
   });
 
   it("supports semicolon-delimited Spotify CSV files", async () => {
-    musicApiMocks.searchTracks.mockResolvedValue([
+    qobuzCatalogApiMocks.searchQobuzTracks.mockResolvedValue([
       {
         id: 501,
         title: "Semicolon Song",
@@ -196,7 +195,7 @@ describe("playlistImport", () => {
   });
 
   it("skips non-track rows when the Spotify CSV has a type column", async () => {
-    musicApiMocks.searchTracks.mockResolvedValue([
+    qobuzCatalogApiMocks.searchQobuzTracks.mockResolvedValue([
       {
         id: 601,
         title: "Actual Song",
@@ -217,13 +216,13 @@ describe("playlistImport", () => {
       provider: "spotify",
     });
 
-    expect(musicApiMocks.searchTracks).toHaveBeenCalledTimes(1);
+    expect(qobuzCatalogApiMocks.searchQobuzTracks).toHaveBeenCalledTimes(1);
     expect(result.tracks).toHaveLength(1);
     expect(result.tracks[0]?.title).toBe("Actual Song");
   });
 
   it("retries Spotify lookups with simpler fallback queries", async () => {
-    musicApiMocks.searchTracks
+    qobuzCatalogApiMocks.searchQobuzTracks
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         {
@@ -245,39 +244,37 @@ describe("playlistImport", () => {
       provider: "spotify",
     });
 
-    expect(musicApiMocks.searchTracks).toHaveBeenCalledTimes(2);
+    expect(qobuzCatalogApiMocks.searchQobuzTracks).toHaveBeenCalledTimes(2);
     expect(result.tracks).toHaveLength(1);
     expect(result.tracks[0]?.title).toBe("Fallback Song");
   });
 
-  it("prefers the same-origin proxy for Spotify lookups when it succeeds", async () => {
-    vi.mocked(global.fetch).mockResolvedValue({
-      ok: true,
-      json: vi.fn(async () => ({
-        tracks: {
-          items: [
-            {
-              id: 801,
-              title: "Proxy Song",
-              artist: { id: 8, name: "Proxy Artist", picture: null },
-              artists: [{ id: 8, name: "Proxy Artist", type: "MAIN" }],
-              album: { id: 80, title: "Proxy Album", cover: "cover", vibrantColor: null },
-              duration: 180,
-              version: null,
-              popularity: 0,
-              explicit: false,
-              audioQuality: "HIGH",
-              replayGain: 0,
-              peak: 0,
-            },
-          ],
+  it("reverses the imported track order for CSV files", async () => {
+    qobuzCatalogApiMocks.searchQobuzTracks.mockImplementation(async (query: string) => {
+      if (query.includes("First")) {
+        return [
+          {
+            id: 1001,
+            title: "First Song",
+            artist: { name: "Artist" },
+            album: { title: "Album" },
+          },
+        ];
+      }
+      return [
+        {
+          id: 1002,
+          title: "Second Song",
+          artist: { name: "Artist" },
+          album: { title: "Album" },
         },
-      })),
-    } as unknown as Response);
+      ];
+    });
 
     const file = buildImportFile(
       "Track Name,Artist Name(s),Album Name\n" +
-        "Proxy Song,Proxy Artist,Proxy Album\n",
+        "First Song,Artist,Album\n" +
+        "Second Song,Artist,Album\n",
     );
 
     const result = await importPlaylist({
@@ -286,36 +283,8 @@ describe("playlistImport", () => {
       provider: "spotify",
     });
 
-    expect(global.fetch).toHaveBeenCalledWith("/api/tidal-search?limit=10&query=%22Proxy+Song%22+Proxy+Artist");
-    expect(musicApiMocks.searchTracks).not.toHaveBeenCalled();
-    expect(result.tracks).toHaveLength(1);
-    expect(result.tracks[0]?.title).toBe("Proxy Song");
-  });
-
-  it("falls back to direct Spotify lookups when the proxy is unavailable", async () => {
-    vi.mocked(global.fetch).mockRejectedValue(new Error("proxy offline"));
-    musicApiMocks.searchTracks.mockResolvedValue([
-      {
-        id: 901,
-        title: "Fallback Proxy Song",
-        artist: { name: "Fallback Proxy Artist" },
-        album: { title: "Fallback Proxy Album" },
-      },
-    ]);
-
-    const file = buildImportFile(
-      "Track Name,Artist Name(s),Album Name\n" +
-        "Fallback Proxy Song,Fallback Proxy Artist,Fallback Proxy Album\n",
-    );
-
-    const result = await importPlaylist({
-      file,
-      format: "csv",
-      provider: "spotify",
-    });
-
-    expect(musicApiMocks.searchTracks).toHaveBeenCalled();
-    expect(result.tracks).toHaveLength(1);
-    expect(result.tracks[0]?.title).toBe("Fallback Proxy Song");
+    expect(result.tracks).toHaveLength(2);
+    expect(result.tracks[0]?.title).toBe("Second Song");
+    expect(result.tracks[1]?.title).toBe("First Song");
   });
 });

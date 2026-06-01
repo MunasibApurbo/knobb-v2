@@ -5,6 +5,7 @@ import {
   hexToHsl,
   tidalTrackToAppTrack,
 } from "@/lib/api/musicApi";
+import { getQobuzAlbumWithTracks, qobuzTrackToAppTrack } from "@/lib/api/qobuzCatalogApi";
 import { preloadRouteModule } from "@/lib/navigation/routePreload";
 import { buildTrackAlbumPath } from "@/lib/ui/mediaNavigation";
 import { getReleaseYear } from "@/lib/utils/releaseDates";
@@ -31,6 +32,49 @@ type PreloadedAlbumSnapshot = {
 
 const preloadedAlbumSnapshotsById = new Map<number, PreloadedAlbumSnapshot>();
 const preloadedAlbumSnapshotsByPath = new Map<string, PreloadedAlbumSnapshot>();
+
+const LOCAL_STORAGE_ALBUM_CACHE_KEY = "knobb:album_cache:v2";
+const MAX_LOCAL_STORAGE_ALBUMS = 20;
+
+function loadAlbumCache() {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_STORAGE_ALBUM_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        parsed.forEach(([key, value]) => {
+          preloadedAlbumSnapshotsByPath.set(key, value);
+          if (value.albumId) {
+            preloadedAlbumSnapshotsById.set(value.albumId, value);
+          }
+        });
+      }
+    }
+  } catch (e) {
+    console.warn("Failed to load album cache from localStorage", e);
+  }
+}
+
+function persistAlbumCache() {
+  if (typeof window === "undefined") return;
+  try {
+    const entries = Array.from(preloadedAlbumSnapshotsByPath.entries()).slice(-MAX_LOCAL_STORAGE_ALBUMS);
+    window.localStorage.setItem(LOCAL_STORAGE_ALBUM_CACHE_KEY, JSON.stringify(entries));
+  } catch (e) {
+    console.warn("Failed to persist album cache to localStorage", e);
+  }
+}
+
+loadAlbumCache();
+
+function saveSnapshot(snapshot: PreloadedAlbumSnapshot) {
+  preloadedAlbumSnapshotsByPath.set(snapshot.path, snapshot);
+  if (snapshot.albumId) {
+    preloadedAlbumSnapshotsById.set(snapshot.albumId, snapshot);
+  }
+  persistAlbumCache();
+}
 
 function getAlbumPreloadKey(track: Pick<Track, "albumId" | "source">) {
   const { albumId } = track;
@@ -144,8 +188,7 @@ export function preloadTrackContext(track: Track | null | undefined) {
   if (albumPath && !preloadedAlbumSnapshotsById.has(track.albumId)) {
     const optimisticSnapshot = buildOptimisticAlbumSnapshot(track, albumPath);
     if (optimisticSnapshot) {
-      preloadedAlbumSnapshotsById.set(optimisticSnapshot.albumId, optimisticSnapshot);
-      preloadedAlbumSnapshotsByPath.set(optimisticSnapshot.path, optimisticSnapshot);
+      saveSnapshot(optimisticSnapshot);
     }
   }
 
@@ -159,8 +202,7 @@ export function preloadTrackContext(track: Track | null | undefined) {
       if (albumPath) {
         const snapshot = buildAlbumSnapshot(track, albumPath, result);
         if (snapshot) {
-          preloadedAlbumSnapshotsById.set(snapshot.albumId, snapshot);
-          preloadedAlbumSnapshotsByPath.set(snapshot.path, snapshot);
+          saveSnapshot(snapshot);
         }
       }
       completedAlbumPreloads.add(albumPreloadKey);
@@ -175,9 +217,101 @@ export function preloadTrackContext(track: Track | null | undefined) {
   inflightAlbumPreloads.set(albumPreloadKey, request);
 }
 
+const inflightPathPreloads = new Map<string, Promise<void>>();
+
+export function preloadAlbum(album: {
+  id: number | string;
+  title: string;
+  artist: string;
+  artistId?: number;
+  coverUrl: string;
+  source: "tidal" | "qobuz" | "youtube-music";
+}, path: string) {
+  if (album.source === "youtube-music") return;
+
+  const normalizedPath = normalizeAlbumRoutePath(path);
+  if (preloadedAlbumSnapshotsByPath.has(normalizedPath) || inflightPathPreloads.has(normalizedPath)) {
+    return;
+  }
+
+  const numericId = typeof album.id === "number" ? album.id : parseInt(String(album.id).replace(/^(qobuz-|tidal-)/, ""), 10);
+  if (isNaN(numericId)) return;
+
+  const optimisticSnapshot: PreloadedAlbumSnapshot = {
+    albumId: numericId,
+    path: normalizedPath,
+    albumInfo: {
+      id: numericId,
+      title: album.title,
+      artist: album.artist,
+      artistId: album.artistId,
+      coverUrl: album.coverUrl,
+      year: null,
+      canvasColor: "220 70% 55%",
+    },
+    tracks: [],
+  };
+
+  saveSnapshot(optimisticSnapshot);
+
+  const fetchPromise = (async () => {
+    try {
+      if (album.source === "qobuz") {
+        const qobuzId = String(album.id).replace(/^qobuz-/, "");
+        const result = await getQobuzAlbumWithTracks(qobuzId);
+        const appTracks = filterAudioTracks(result.tracks.map((entry) => qobuzTrackToAppTrack(entry)));
+
+        const snapshot: PreloadedAlbumSnapshot = {
+          albumId: numericId,
+          path: normalizedPath,
+          albumInfo: {
+            id: numericId,
+            title: result.album?.title || album.title,
+            artist: result.album?.artists?.map((a) => a.name).join(", ") || result.album?.artist?.name || album.artist,
+            artistId: result.album?.artist?.id || album.artistId,
+            coverUrl: result.album?.cover || album.coverUrl,
+            year: getReleaseYear(result.album?.releaseDate) || null,
+            canvasColor: appTracks[0]?.canvasColor || "220 70% 55%",
+          },
+          tracks: appTracks,
+        };
+
+        saveSnapshot(snapshot);
+      } else {
+        const result = await getAlbumWithTracks(numericId);
+        const appTracks = filterAudioTracks(result.tracks.map((entry) => tidalTrackToAppTrack(entry)));
+
+        const snapshot: PreloadedAlbumSnapshot = {
+          albumId: numericId,
+          path: normalizedPath,
+          albumInfo: {
+            id: numericId,
+            title: result.album?.title || album.title,
+            artist: result.album?.artists?.map((a) => a.name).join(", ") || result.album?.artist?.name || album.artist,
+            artistId: result.album?.artist?.id || album.artistId,
+            coverUrl: result.album?.cover ? getTidalImageUrl(result.album.cover, "750x750") : album.coverUrl,
+            year: getReleaseYear(result.album?.releaseDate) || null,
+            canvasColor: result.album?.vibrantColor ? hexToHsl(result.album.vibrantColor) : (appTracks[0]?.canvasColor || "220 70% 55%"),
+          },
+          tracks: appTracks,
+        };
+
+        saveSnapshot(snapshot);
+      }
+    } catch (e) {
+      console.error("Failed to preload album tracks:", e);
+    } finally {
+      inflightPathPreloads.delete(normalizedPath);
+    }
+  })();
+
+  inflightPathPreloads.set(normalizedPath, fetchPromise);
+}
+
 export function resetTrackContextPreloadForTests() {
   inflightAlbumPreloads.clear();
   completedAlbumPreloads.clear();
   preloadedAlbumSnapshotsById.clear();
   preloadedAlbumSnapshotsByPath.clear();
+  inflightPathPreloads.clear();
 }

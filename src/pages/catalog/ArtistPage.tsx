@@ -1,6 +1,7 @@
 import {
   type ReactNode,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
@@ -9,23 +10,24 @@ import { cn } from "@/lib/utils/utils";
 import { PANEL_SURFACE_CLASS } from "@/components/ui/surfaceStyles";
 import type { TidalAlbum } from "@/lib/api/musicApiTypes";
 import { useArtistPageData } from "@/hooks/data/useArtistPageData";
+import { useResolvedArtistImage } from "@/hooks/media/useResolvedArtistImage";
 import { usePlayer } from "@/contexts/PlayerContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useFavoriteArtists } from "@/contexts/FavoriteArtistsContext";
 import { useLikedSongs } from "@/contexts/LikedSongsContext";
-import { Play, Pause, Shuffle, Heart, Share, Music, ChevronLeft, ChevronRight } from "@/lib/icons/lucide-wrapper";
+import { Play, Pause, Shuffle, Heart, Share, Music, ChevronLeft, ChevronRight, RefreshCw } from "@/lib/icons/lucide-wrapper";
 import { ArtistContextMenu } from "@/components/context-menu/ArtistContextMenu";
+import { ArtistGridArtistCard } from "@/components/artist-grid/ArtistGridArtistCard";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { ArtistCard } from "@/components/artist/ArtistCard";
 import { TrackContextMenu } from "@/components/context-menu/TrackContextMenu";
 import { VirtualizedTrackList } from "@/components/track/VirtualizedTrackList";
-import { HomeAlbumCard, TrackCard } from "@/components/home/HomeMediaCards";
+import { HomeAlbumCard } from "@/components/home/HomeMediaCards";
 import { DetailActionBar, DETAIL_ACTION_BUTTON_CLASS, DETAIL_PRIMARY_ACTION_BUTTON_CLASS } from "@/components/detail/DetailActionBar";
 import { DetailHero } from "@/components/detail/DetailHero";
 import { TrackListRow } from "@/components/detail/TrackListRow";
-import { useResolvedArtistImage } from "@/hooks/media/useResolvedArtistImage";
 import { useSavedAlbums } from "@/hooks/library/useSavedAlbums";
 import { Track } from "@/types/music";
 import { buildArtistMixPath, copyPlainTextToClipboard } from "@/lib/ui/mediaNavigation";
@@ -40,6 +42,7 @@ import { startPlaylistDrag } from "@/lib/playlist/playlistDrag";
 import { isTouchTabletViewport as isTouchTabletViewportWidthClass } from "@/lib/utils/touchTabletViewport";
 import { isSameTrack } from "@/lib/track/trackIdentity";
 import { CarouselSection } from "@/components/carousel/CarouselSection";
+import { getArtistGridSheetEditUrl } from "@/lib/api/unreleasedArchiveApi";
 
 type PlayTrackHandler = ReturnType<typeof usePlayer>["play"];
 type IsTrackLikedHandler = ReturnType<typeof useLikedSongs>["isLiked"];
@@ -55,6 +58,8 @@ function ArtistSectionHeader({
   onPageForward,
   canPageBack,
   canPageForward,
+  onViewAll,
+  viewAllLabel = "See More",
 }: {
   title: string;
   showPager?: boolean;
@@ -62,6 +67,8 @@ function ArtistSectionHeader({
   onPageForward?: () => void;
   canPageBack?: boolean;
   canPageForward?: boolean;
+  onViewAll?: () => void;
+  viewAllLabel?: string;
 }) {
   return (
     <div className="artist-page-header home-section-header hover-desaturate-meta flex items-center justify-between">
@@ -88,6 +95,15 @@ function ArtistSectionHeader({
               <ChevronRight className="h-4 w-4" />
             </button>
           </>
+        )}
+        {onViewAll && (
+          <button
+            type="button"
+            onClick={onViewAll}
+            className="home-section-view-all"
+          >
+            {viewAllLabel}
+          </button>
         )}
       </div>
     </div>
@@ -250,12 +266,13 @@ function mapArtistAlbumToHomeAlbum(album: TidalAlbum): HomeAlbum {
     || "Various Artists";
 
   return {
-    id: album.id,
+    id: album.sourceId || album.id,
     title: album.title,
     artist: artistName,
     artistId: album.artist?.id ?? album.artists?.[0]?.id,
     coverUrl: album.cover ? getTidalImageUrl(album.cover, "750x750") : "/placeholder.svg",
     releaseDate: album.releaseDate,
+    source: "qobuz",
   };
 }
 
@@ -291,15 +308,17 @@ function ArtistTrackSection({
   return (
     <section className={cn("artist-page-section home-motion-section page-panel overflow-hidden", PANEL_SURFACE_CLASS)}>
       <div className="artist-page-header home-section-header hover-desaturate-meta flex items-center justify-between px-4 pt-6 pb-2 md:px-6">
-        <h2 className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground/80">{title}</h2>
+        <h2 className="home-section-title text-white">{title}</h2>
         {tracks.length > initialVisibleCount && (
-          <button
-            type="button"
-            className="relative z-10 text-sm font-semibold text-muted-foreground hover:text-foreground transition-colors"
-            onClick={onToggleShowAll}
-          >
-            {showAll ? "Show less" : "See more"}
-          </button>
+          <div className="home-section-actions flex items-center gap-2">
+            <button
+              type="button"
+              className="home-section-view-all"
+              onClick={onToggleShowAll}
+            >
+              {showAll ? "See Less" : "See More"}
+            </button>
+          </div>
         )}
       </div>
       <VirtualizedTrackList
@@ -341,6 +360,10 @@ export default function ArtistPage() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const artistName = searchParams.get("name") || "";
+  const routeArtistId = useMemo(() => {
+    const parsed = Number.parseInt((id || "").replace(/^(qobuz-|tidal-|ytm-)/, ""), 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }, [id]);
   const navigate = useNavigate();
   const { play, currentTrack, isPlaying, togglePlay } = usePlayer();
   const { cardSize } = useSettings();
@@ -356,7 +379,7 @@ export default function ArtistPage() {
   const {
     albums,
     artist,
-    artistVideos = [],
+    artistGridArchives = [],
     bio,
     loading,
     relatedArtists,
@@ -364,7 +387,11 @@ export default function ArtistPage() {
     showAllTracks,
     singlesAndEps,
     topTracks,
+    tracksLoading,
+    albumsLoading,
   } = useArtistPageData({ artistName, id, includeRadio: false });
+  const hasAnyData = topTracks.length > 0 || albums.length > 0 || singlesAndEps.length > 0 || (relatedArtists && relatedArtists.length > 0);
+  const showSkeleton = loading && !hasAnyData;
   const [bioDialogOpen, setBioDialogOpen] = useState(false);
   const viewportWidth = typeof window === "undefined" ? 1440 : window.innerWidth;
   const viewportHeight = typeof window === "undefined" ? 900 : window.innerHeight;
@@ -387,6 +414,23 @@ export default function ArtistPage() {
     setBioDialogOpen(false);
   }, [artistName, id]);
 
+  const displayArtist = artist ?? {
+    id: routeArtistId ?? 0,
+    name: artistName || "Artist",
+    picture: null,
+    popularity: 0,
+    url: "",
+  };
+  const hasArtistIdentity = Boolean(artist || displayArtist.name !== "Artist");
+  const canFavoriteArtist = typeof displayArtist.id === "number" && displayArtist.id > 0;
+
+  const openArtistSectionPage = (section: string) => {
+    if (!hasArtistIdentity) return;
+    const params = new URLSearchParams({ name: displayArtist.name });
+    const sectionArtistId = id || displayArtist.id;
+    navigate(`/artist/${sectionArtistId}/section/${section}?${params.toString()}`);
+  };
+
   function renderArtistSectionRow<T>(
     items: T[],
     section: string,
@@ -408,28 +452,28 @@ export default function ArtistPage() {
   }
 
   const artistImageUrl = useResolvedArtistImage(
-    artist?.id,
-    artist?.picture ? getTidalImageUrl(artist.picture, "750x750") : topTracks[0]?.coverUrl || "",
-    artist?.name || artistName,
+    artist?.id ?? routeArtistId ?? undefined,
+    artist?.picture ? getTidalImageUrl(artist.picture, "750x750") : null,
+    displayArtist.name,
   );
-  const artistDescription = artist
+  const artistDescription = hasArtistIdentity
     ? sanitizeArtistBio(bio) ||
-      sanitizeArtistBio(artist.bio || "") ||
-      `Discover popular tracks, albums and related artists from ${artist.name}.`
+      sanitizeArtistBio(artist?.bio || "") ||
+      `Discover popular tracks, albums and related artists from ${displayArtist.name}.`
     : "";
 
-  usePageMetadata(artist ? {
-    title: artist.name,
+  usePageMetadata(hasArtistIdentity ? {
+    title: displayArtist.name,
     description: artistDescription,
-    image: artistImageUrl || topTracks[0]?.coverUrl || undefined,
-    imageAlt: `${artist.name} artist image`,
+    image: artistImageUrl !== "/placeholder.svg" ? artistImageUrl : undefined,
+    imageAlt: `${displayArtist.name} artist image`,
     type: "profile",
     structuredData: {
       "@context": "https://schema.org",
       "@type": "MusicGroup",
-      name: artist.name,
+      name: displayArtist.name,
       description: artistDescription,
-      image: artistImageUrl || topTracks[0]?.coverUrl || undefined,
+      image: artistImageUrl !== "/placeholder.svg" ? artistImageUrl : undefined,
       url:
         typeof window !== "undefined"
           ? new URL(window.location.pathname, window.location.origin).toString()
@@ -437,30 +481,25 @@ export default function ArtistPage() {
     },
   } : null);
 
-  if (!artist && !loading) {
+  const hasVisibleArtistContent =
+    topTracks.length > 0 ||
+    albums.length > 0 ||
+    singlesAndEps.length > 0 ||
+    artistGridArchives.length > 0 ||
+    relatedArtists.length > 0;
+
+
+
+  if (!artist && !loading && !hasVisibleArtistContent) {
     return <div className="p-8 text-foreground">Artist not found.</div>;
   }
 
-  if (!artist) {
-    return (
-      <PageTransition>
-        <div ref={containerRef} className="page-shell home-page-surface bg-black">
-          <DetailHero
-            artworkUrl={topTracks[0]?.coverUrl || "/placeholder.svg"}
-            label="Artist"
-            title={artistName || "Artist"}
-            body={<p>Opening artist details.</p>}
-          />
-        </div>
-      </PageTransition>
-    );
-  }
-
   const isCurrentArtist = currentTrack && topTracks.some((t) => t.id === currentTrack.id);
-  const hasArtistMix = Boolean(artist.mixes?.ARTIST_MIX);
-  const favorite = isFavorite(artist.id);
+  const hasArtistMix = Boolean(artist?.mixes?.ARTIST_MIX);
+  const favorite = canFavoriteArtist ? isFavorite(displayArtist.id) : false;
 
   const handleToggleFavorite = async () => {
+    if (!canFavoriteArtist) return;
     if (!user) {
       const from = `${window.location.pathname}${window.location.search}${window.location.hash}`;
       navigate("/auth", { state: { from } });
@@ -468,8 +507,8 @@ export default function ArtistPage() {
     }
 
     const success = await toggleFavorite({
-      artistId: artist.id,
-      artistName: artist.name,
+      artistId: displayArtist.id,
+      artistName: displayArtist.name,
       artistImageUrl,
     });
 
@@ -477,7 +516,7 @@ export default function ArtistPage() {
       toast.error("Failed to update favorite artist");
       return;
     }
-    toast.success(favorite ? `Removed ${artist.name} from favorites` : `Added ${artist.name} to favorites`);
+    toast.success(favorite ? `Removed ${displayArtist.name} from favorites` : `Added ${displayArtist.name} to favorites`);
   };
 
   const handleToggleSavedAlbum = async (album: TidalAlbum) => {
@@ -487,7 +526,7 @@ export default function ArtistPage() {
       return;
     }
 
-    const albumArtist = album.artists?.[0]?.name || album.artist?.name || artist.name;
+    const albumArtist = album.artists?.[0]?.name || album.artist?.name || displayArtist.name;
     const albumCoverUrl = getTidalImageUrl(album.cover, "320x320");
     const albumYear = album.releaseDate ? new Date(album.releaseDate).getFullYear() : null;
     const wasSaved = isAlbumSaved(album.id);
@@ -509,19 +548,19 @@ export default function ArtistPage() {
   };
 
   const cleanBio = sanitizeArtistBio(bio);
-  const rawHeroBio = bio || artist.bio || "";
-  const fallbackDescription = `Discover popular tracks, albums and related artists from ${artist.name}.`;
-  const heroBio = cleanBio || sanitizeArtistBio(artist.bio || "") || fallbackDescription;
+  const rawHeroBio = bio || artist?.bio || "";
+  const fallbackDescription = "";
+  const heroBio = cleanBio || sanitizeArtistBio(artist?.bio || "") || fallbackDescription;
   const hasDedicatedBiography = rawHeroBio.trim().length > 0;
 
   const handleBioLinkClick = (type: BioLinkType, targetId: string, label: string) => {
     setBioDialogOpen(false);
-
+ 
     if (type === "artist") {
       navigate(`/artist/${targetId}?name=${encodeURIComponent(label)}`);
       return;
     }
-
+ 
     if (type === "album") {
       const params = new URLSearchParams();
       if (label) params.set("title", label);
@@ -531,26 +570,26 @@ export default function ArtistPage() {
         state: {
           albumInfo: {
             title: label,
-            artist: artist.name,
+            artist: displayArtist.name,
           },
         },
       });
       return;
     }
-
+ 
     if (type === "playlist") {
       navigate(`/playlist/${targetId}`);
       return;
     }
-
+ 
     navigate(`/search?q=${encodeURIComponent(label || targetId)}`);
   };
-
+ 
   const biographyContent = hasDedicatedBiography
     ? renderArtistBioContent(rawHeroBio, handleBioLinkClick)
     : [];
-
-  const heroBody = (
+ 
+  const heroBody = heroBio.trim() ? (
     <div className="max-w-3xl">
       <p
         className="overflow-hidden text-sm leading-7 text-white/84 md:text-[15px] md:leading-8"
@@ -565,21 +604,17 @@ export default function ArtistPage() {
       {hasDedicatedBiography ? (
         <button
           type="button"
-          className="mt-4 text-sm font-semibold text-white underline underline-offset-4 transition-colors hover:text-white/80"
+          className="mt-1 block text-sm font-bold leading-7 text-white/90 transition-colors hover:text-white md:text-[15px] md:leading-8"
           onClick={() => setBioDialogOpen(true)}
         >
           Read more
         </button>
       ) : null}
     </div>
-  );
-
+  ) : undefined;
+ 
   const heroMeta = (
     <>
-      <span className="detail-chip">
-        <span>Top tracks</span>
-        <strong>{topTracks.length}</strong>
-      </span>
       {albums.length > 0 ? (
         <span className="detail-chip">
           <span>Albums</span>
@@ -592,16 +627,10 @@ export default function ArtistPage() {
           <strong>{singlesAndEps.length}</strong>
         </span>
       ) : null}
-      {relatedArtists.length > 0 ? (
+      {artistGridArchives.length > 0 ? (
         <span className="detail-chip">
-          <span>Related</span>
-          <strong>{relatedArtists.length}</strong>
-        </span>
-      ) : null}
-      {artistVideos.length > 0 ? (
-        <span className="detail-chip">
-          <span>Videos</span>
-          <strong>{artistVideos.length}</strong>
+          <span>Unreleased</span>
+          <strong>{artistGridArchives.length}</strong>
         </span>
       ) : null}
     </>
@@ -623,31 +652,43 @@ export default function ArtistPage() {
     <PageTransition>
       <div ref={containerRef} className="artist-page-shell page-shell home-page-surface bg-black hover-desaturate-page">
         <DetailHero
-          artworkUrl={artistImageUrl || topTracks[0]?.coverUrl || "/placeholder.svg"}
+          artworkUrl={artistImageUrl}
           artworkWrapper={(artwork) => (
             <ArtistContextMenu
-              artistId={artist.id}
-              artistName={artist.name}
-              artistImageUrl={artistImageUrl || topTracks[0]?.coverUrl || "/placeholder.svg"}
+              artistId={displayArtist.id}
+              artistName={displayArtist.name}
+              artistImageUrl={artistImageUrl}
             >
               {artwork}
             </ArtistContextMenu>
           )}
-          body={heroBody}
+          body={showSkeleton ? (
+            <div className="flex flex-col gap-2 max-w-lg mt-2">
+              <div className="w-[85%] h-3.5 rounded bg-white/[0.05] animate-pulse" />
+              <div className="w-[60%] h-3.5 rounded bg-white/[0.04] animate-pulse" />
+            </div>
+          ) : heroBody}
           dragPayload={topTracks.length > 0 ? {
-            label: artist.name,
+            label: displayArtist.name,
             source: "selection",
             tracks: topTracks,
           } : undefined}
           label="Artist"
-          meta={heroMeta}
-          title={artist.name}
+          meta={showSkeleton ? (
+            <div className="flex gap-2.5 mt-3">
+              <div className="w-16 h-5 rounded bg-white/[0.05] animate-pulse" />
+              <div className="w-16 h-5 rounded bg-white/[0.05] animate-pulse" />
+              <div className="w-16 h-5 rounded bg-white/[0.05] animate-pulse" />
+            </div>
+          ) : heroMeta}
+          title={displayArtist.name}
         />
 
         <DetailActionBar columns={5}>
         <Button
           variant="secondary"
           className={DETAIL_PRIMARY_ACTION_BUTTON_CLASS}
+          disabled={showSkeleton || topTracks.length === 0}
           onClick={() => {
             if (isCurrentArtist) togglePlay();
             else if (topTracks.length) play(topTracks[0], topTracks);
@@ -664,6 +705,7 @@ export default function ArtistPage() {
           variant="secondary"
           className={DETAIL_ACTION_BUTTON_CLASS}
           onClick={handleShuffleArtist}
+          disabled={showSkeleton || topTracks.length === 0}
         >
           <Shuffle className="hero-action-icon w-4 h-4 mr-2" />
           <span className="hero-action-label relative z-10">Shuffle</span>
@@ -671,7 +713,8 @@ export default function ArtistPage() {
         <Button
           variant="secondary"
           className={DETAIL_ACTION_BUTTON_CLASS}
-          onClick={() => navigate(buildArtistMixPath(artist.id, artist.name))}
+          onClick={() => navigate(buildArtistMixPath(displayArtist.id, displayArtist.name))}
+          disabled={showSkeleton}
         >
           <Music className="hero-action-icon w-4 h-4 mr-2" />
           <span className="hero-action-label relative z-10">{hasArtistMix ? "Mix" : "Radio"}</span>
@@ -680,6 +723,7 @@ export default function ArtistPage() {
           variant="secondary"
           className={DETAIL_ACTION_BUTTON_CLASS}
           onClick={handleToggleFavorite}
+          disabled={showSkeleton || !canFavoriteArtist}
         >
           <Heart
             className={`hero-action-icon w-4 h-4 mr-2 transition-colors ${favorite
@@ -693,149 +737,229 @@ export default function ArtistPage() {
           variant="secondary"
           className={DETAIL_ACTION_BUTTON_CLASS}
           onClick={handleShareArtist}
+          disabled={showSkeleton}
         >
           <Share className="hero-action-icon w-4 h-4 mr-2" />
           <span className="hero-action-label relative z-10">Share</span>
         </Button>
         </DetailActionBar>
 
-      <ArtistTrackSection
-        title="Popular"
-        tracks={topTracks}
-        currentTrack={currentTrack}
-        isPlaying={isPlaying}
-        play={play}
-        isLiked={isLiked}
-        toggleLike={toggleLike}
-        initialVisibleCount={initialVisibleCount}
-        showAll={showAllTracks}
-        onToggleShowAll={() => setShowAllTracks((prev) => !prev)}
-      />
+      {showSkeleton ? (
+        <>
+          {/* Skeleton Popular Tracks */}
+          <section className="px-8 pt-4 pb-2">
+            <div className="w-32 h-5 rounded bg-white/[0.07] animate-pulse mb-4" />
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-4 py-2.5">
+                <div className="w-5 h-4 rounded bg-white/[0.04] animate-pulse" />
+                <div className="w-10 h-10 rounded bg-white/[0.06] animate-pulse shrink-0" />
+                <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+                  <div className="h-3.5 rounded bg-white/[0.07] animate-pulse" style={{ width: `${55 + i * 8}%`, maxWidth: "280px" }} />
+                  <div className="h-3 rounded bg-white/[0.04] animate-pulse" style={{ width: `${30 + i * 5}%`, maxWidth: "160px" }} />
+                </div>
+                <div className="w-10 h-3 rounded bg-white/[0.04] animate-pulse shrink-0" />
+              </div>
+            ))}
+          </section>
 
-      {albums.length > 0 && (
-        <section className={cn("artist-page-section home-motion-section page-panel overflow-hidden", PANEL_SURFACE_CLASS)}>
-          {(() => {
-            const currentPage = carousel.getCurrentPage("albums", albums.length);
-            return (
-              <>
-          <ArtistSectionHeader
-            title="Albums"
-            showPager={carousel.shouldShowPager("albums", albums.length)}
-            onPageBack={() => carousel.moveSectionPage("albums", albums.length, -1)}
-            onPageForward={() => carousel.moveSectionPage("albums", albums.length, 1)}
-            canPageBack={carousel.getCurrentPage("albums", albums.length) > 0}
-            canPageForward={carousel.getCurrentPage("albums", albums.length) < carousel.getPageCount(albums.length) - 1}
-          />
-          {renderArtistSectionRow(albums, "albums", (album, index) => (
-            <HomeAlbumCard
-              key={album.id}
-              album={mapArtistAlbumToHomeAlbum(album)}
-              saved={isAlbumSaved(album.id)}
-              onToggleSave={() => void handleToggleSavedAlbum(album)}
-              isPriority={isVisibleShelfItemPriority(currentPage, carousel.cardCount, index)}
-              lightweight={denseArtistShelf}
+          {/* Skeleton Album Shelf */}
+          <section className={cn("artist-page-section home-motion-section page-panel overflow-hidden px-8 pt-6", PANEL_SURFACE_CLASS)}>
+            <div className="w-28 h-5 rounded bg-white/[0.07] animate-pulse mb-4" />
+            <div className="flex gap-4 overflow-hidden">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="shrink-0" style={{ width: "180px" }}>
+                  <div className="w-full aspect-square rounded-lg bg-white/[0.06] animate-pulse" />
+                  <div className="mt-2.5 w-[75%] h-3.5 rounded bg-white/[0.06] animate-pulse" />
+                  <div className="mt-1.5 w-[50%] h-3 rounded bg-white/[0.04] animate-pulse" />
+                </div>
+              ))}
+            </div>
+          </section>
+        </>
+      ) : (
+        <>
+          {tracksLoading && topTracks.length === 0 ? (
+            <section className="px-8 pt-4 pb-2">
+              <div className="w-32 h-5 rounded bg-white/[0.07] animate-pulse mb-4" />
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="flex items-center gap-4 py-2.5">
+                  <div className="w-5 h-4 rounded bg-white/[0.04] animate-pulse" />
+                  <div className="w-10 h-10 rounded bg-white/[0.06] animate-pulse shrink-0" />
+                  <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+                    <div className="h-3.5 rounded bg-white/[0.07] animate-pulse" style={{ width: `${55 + i * 8}%`, maxWidth: "260px" }} />
+                    <div className="h-3 rounded bg-white/[0.04] animate-pulse" style={{ width: `${30 + i * 5}%`, maxWidth: "160px" }} />
+                  </div>
+                  <div className="w-10 h-3 rounded bg-white/[0.04] animate-pulse shrink-0" />
+                </div>
+              ))}
+            </section>
+          ) : (
+            <ArtistTrackSection
+              title="Popular"
+              tracks={topTracks}
+              currentTrack={currentTrack}
+              isPlaying={isPlaying}
+              play={play}
+              isLiked={isLiked}
+              toggleLike={toggleLike}
+              initialVisibleCount={initialVisibleCount}
+              showAll={showAllTracks}
+              onToggleShowAll={() => setShowAllTracks((prev) => !prev)}
             />
-          ))}
-              </>
-            );
-          })()}
-        </section>
-      )}
+          )}
 
-      {singlesAndEps.length > 0 && (
-        <section className={cn("artist-page-section home-motion-section page-panel overflow-hidden", PANEL_SURFACE_CLASS)}>
-          {(() => {
-            const currentPage = carousel.getCurrentPage("singles-and-eps", singlesAndEps.length);
-            return (
-              <>
-          <ArtistSectionHeader
-            title="Singles & EPs"
-            showPager={carousel.shouldShowPager("singles-and-eps", singlesAndEps.length)}
-            onPageBack={() => carousel.moveSectionPage("singles-and-eps", singlesAndEps.length, -1)}
-            onPageForward={() => carousel.moveSectionPage("singles-and-eps", singlesAndEps.length, 1)}
-            canPageBack={carousel.getCurrentPage("singles-and-eps", singlesAndEps.length) > 0}
-            canPageForward={carousel.getCurrentPage("singles-and-eps", singlesAndEps.length) < carousel.getPageCount(singlesAndEps.length) - 1}
-          />
-          {renderArtistSectionRow(singlesAndEps, "singles-and-eps", (album, index) => (
-            <HomeAlbumCard
-              key={album.id}
-              album={mapArtistAlbumToHomeAlbum(album)}
-              saved={isAlbumSaved(album.id)}
-              onToggleSave={() => void handleToggleSavedAlbum(album)}
-              isPriority={isVisibleShelfItemPriority(currentPage, carousel.cardCount, index)}
-              lightweight={denseArtistShelf}
-            />
-          ))}
-              </>
-            );
-          })()}
-        </section>
-      )}
+          {albumsLoading && albums.length === 0 ? (
+            <section className={cn("artist-page-section home-motion-section page-panel overflow-hidden px-8 pt-6", PANEL_SURFACE_CLASS)}>
+              <div className="w-28 h-5 rounded bg-white/[0.07] animate-pulse mb-4" />
+              <div className="flex gap-4 overflow-hidden">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="shrink-0" style={{ width: "180px" }}>
+                    <div className="w-full aspect-square rounded-lg bg-white/[0.06] animate-pulse" />
+                    <div className="mt-2.5 w-[75%] h-3.5 rounded bg-white/[0.06] animate-pulse" />
+                    <div className="mt-1.5 w-[50%] h-3 rounded bg-white/[0.04] animate-pulse" />
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : albums.length > 0 ? (
+            <section className={cn("artist-page-section home-motion-section page-panel overflow-hidden", PANEL_SURFACE_CLASS)}>
+              {(() => {
+                const sectionKey = "albums";
+                const currentPage = carousel.getCurrentPage("albums", albums.length);
+                return (
+                  <>
+              <ArtistSectionHeader
+                title="Albums"
+                showPager={carousel.shouldShowPager(sectionKey, albums.length)}
+                onPageBack={() => carousel.moveSectionPage(sectionKey, albums.length, -1)}
+                onPageForward={() => carousel.moveSectionPage(sectionKey, albums.length, 1)}
+                canPageBack={carousel.getCurrentPage(sectionKey, albums.length) > 0}
+                canPageForward={carousel.getCurrentPage(sectionKey, albums.length) < carousel.getPageCount(albums.length) - 1}
+                onViewAll={carousel.canViewAll(albums.length) ? () => openArtistSectionPage(sectionKey) : undefined}
+              />
+              {renderArtistSectionRow(albums, sectionKey, (album, index) => (
+                <HomeAlbumCard
+                  key={album.id}
+                  album={mapArtistAlbumToHomeAlbum(album)}
+                  saved={isAlbumSaved(album.id)}
+                  onToggleSave={() => void handleToggleSavedAlbum(album)}
+                  isPriority={isVisibleShelfItemPriority(currentPage, carousel.cardCount, index)}
+                  lightweight={denseArtistShelf}
+                />
+              ))}
+                  </>
+                );
+              })()}
+            </section>
+          ) : null}
 
-      {artistVideos.length > 0 && (
-        <section className={cn("artist-page-section home-motion-section page-panel overflow-hidden", PANEL_SURFACE_CLASS)}>
-          {(() => {
-            const currentPage = carousel.getCurrentPage("videos", artistVideos.length);
-            return (
-              <>
-          <ArtistSectionHeader
-            title="Videos"
-            showPager={carousel.shouldShowPager("videos", artistVideos.length)}
-            onPageBack={() => carousel.moveSectionPage("videos", artistVideos.length, -1)}
-            onPageForward={() => carousel.moveSectionPage("videos", artistVideos.length, 1)}
-            canPageBack={carousel.getCurrentPage("videos", artistVideos.length) > 0}
-            canPageForward={carousel.getCurrentPage("videos", artistVideos.length) < carousel.getPageCount(artistVideos.length) - 1}
-          />
-          {renderArtistSectionRow(artistVideos, "videos", (video, index) => (
-            <TrackCard
-              key={video.id}
-              track={video}
-              tracks={artistVideos}
-              liked={isLiked(video.id)}
-              onToggleLike={() => toggleLike(video)}
-              isPriority={isVisibleShelfItemPriority(currentPage, carousel.cardCount, index)}
-              lightweight={denseArtistShelf}
-            />
-          ), { scrollMode: "always" })}
-              </>
-            );
-          })()}
-        </section>
-      )}
+          {singlesAndEps.length > 0 && (
+            <section className={cn("artist-page-section home-motion-section page-panel overflow-hidden", PANEL_SURFACE_CLASS)}>
+              {(() => {
+                const sectionKey = "singles-and-eps";
+                const currentPage = carousel.getCurrentPage(sectionKey, singlesAndEps.length);
+                return (
+                  <>
+              <ArtistSectionHeader
+                title="Singles & EPs"
+                showPager={carousel.shouldShowPager(sectionKey, singlesAndEps.length)}
+                onPageBack={() => carousel.moveSectionPage(sectionKey, singlesAndEps.length, -1)}
+                onPageForward={() => carousel.moveSectionPage(sectionKey, singlesAndEps.length, 1)}
+                canPageBack={carousel.getCurrentPage(sectionKey, singlesAndEps.length) > 0}
+                canPageForward={carousel.getCurrentPage(sectionKey, singlesAndEps.length) < carousel.getPageCount(singlesAndEps.length) - 1}
+                onViewAll={carousel.canViewAll(singlesAndEps.length) ? () => openArtistSectionPage(sectionKey) : undefined}
+              />
+              {renderArtistSectionRow(singlesAndEps, sectionKey, (album, index) => (
+                <HomeAlbumCard
+                  key={album.id}
+                  album={mapArtistAlbumToHomeAlbum(album)}
+                  saved={isAlbumSaved(album.id)}
+                  onToggleSave={() => void handleToggleSavedAlbum(album)}
+                  isPriority={isVisibleShelfItemPriority(currentPage, carousel.cardCount, index)}
+                  lightweight={denseArtistShelf}
+                />
+              ))}
+                  </>
+                );
+              })()}
+            </section>
+          )}
 
-      {relatedArtists.length > 0 && (
-        <section className={cn("artist-page-section home-motion-section page-panel overflow-hidden", PANEL_SURFACE_CLASS)}>
-          {(() => {
-            const currentPage = carousel.getCurrentPage("related-artists", relatedArtists.length);
-            return (
-              <>
-          <ArtistSectionHeader
-            title="Related Artists"
-            showPager={carousel.shouldShowPager("related-artists", relatedArtists.length)}
-            onPageBack={() => carousel.moveSectionPage("related-artists", relatedArtists.length, -1)}
-            onPageForward={() => carousel.moveSectionPage("related-artists", relatedArtists.length, 1)}
-            canPageBack={carousel.getCurrentPage("related-artists", relatedArtists.length) > 0}
-            canPageForward={carousel.getCurrentPage("related-artists", relatedArtists.length) < carousel.getPageCount(relatedArtists.length) - 1}
-          />
-          {renderArtistSectionRow(relatedArtists, "related-artists", (relatedArtist, index) => (
-            <ArtistCard
-              key={relatedArtist.id}
-              id={relatedArtist.id}
-              name={relatedArtist.name}
-              imageUrl={relatedArtist.picture}
-              isPriority={isVisibleShelfItemPriority(currentPage, carousel.cardCount, index)}
-              lightweight={denseArtistShelf}
-            />
-          ))}
-              </>
-            );
-          })()}
-        </section>
+          {artistGridArchives.length > 0 && (
+            <section className={cn("artist-page-section home-motion-section page-panel overflow-hidden", PANEL_SURFACE_CLASS)}>
+              {(() => {
+                const sectionKey = "artistgrid-archives";
+                const currentPage = carousel.getCurrentPage(sectionKey, artistGridArchives.length);
+                return (
+                  <>
+              <ArtistSectionHeader
+                title="Unreleased Music"
+                showPager={carousel.shouldShowPager(sectionKey, artistGridArchives.length)}
+                onPageBack={() => carousel.moveSectionPage(sectionKey, artistGridArchives.length, -1)}
+                onPageForward={() => carousel.moveSectionPage(sectionKey, artistGridArchives.length, 1)}
+                canPageBack={carousel.getCurrentPage(sectionKey, artistGridArchives.length) > 0}
+                canPageForward={carousel.getCurrentPage(sectionKey, artistGridArchives.length) < carousel.getPageCount(artistGridArchives.length) - 1}
+                onViewAll={carousel.canViewAll(artistGridArchives.length) ? () => openArtistSectionPage(sectionKey) : undefined}
+              />
+              {renderArtistSectionRow(artistGridArchives, sectionKey, (archive, index) => (
+                <ArtistGridArtistCard
+                  key={`${archive.name}-${archive.url}`}
+                  artist={archive}
+                  isPriority={isVisibleShelfItemPriority(currentPage, carousel.cardCount, index)}
+                  onOpenPrimary={() => {
+                    if (!archive.sheetId) {
+                      window.open(archive.url, "_blank", "noopener,noreferrer");
+                      return;
+                    }
+
+                    navigate(`/browse/artistgrid/${archive.sheetId}?artist=${encodeURIComponent(archive.cleanName)}`);
+                  }}
+                  onOpenSheet={() => window.open(getArtistGridSheetEditUrl(archive.url), "_blank", "noopener,noreferrer")}
+                />
+              ))}
+                  </>
+                );
+              })()}
+            </section>
+          )}
+
+          {relatedArtists.length > 0 && (
+            <section className={cn("artist-page-section home-motion-section page-panel overflow-hidden", PANEL_SURFACE_CLASS)}>
+              {(() => {
+                const sectionKey = "related-artists";
+                const currentPage = carousel.getCurrentPage(sectionKey, relatedArtists.length);
+                return (
+                  <>
+              <ArtistSectionHeader
+                title="Related Artists"
+                showPager={carousel.shouldShowPager(sectionKey, relatedArtists.length)}
+                onPageBack={() => carousel.moveSectionPage(sectionKey, relatedArtists.length, -1)}
+                onPageForward={() => carousel.moveSectionPage(sectionKey, relatedArtists.length, 1)}
+                canPageBack={carousel.getCurrentPage(sectionKey, relatedArtists.length) > 0}
+                canPageForward={carousel.getCurrentPage(sectionKey, relatedArtists.length) < carousel.getPageCount(relatedArtists.length) - 1}
+                onViewAll={carousel.canViewAll(relatedArtists.length) ? () => openArtistSectionPage(sectionKey) : undefined}
+              />
+              {renderArtistSectionRow(relatedArtists, sectionKey, (relatedArtist, index) => (
+                <ArtistCard
+                  key={relatedArtist.id}
+                  id={relatedArtist.id}
+                  name={relatedArtist.name}
+                  imageUrl={relatedArtist.picture}
+                  isPriority={isVisibleShelfItemPriority(currentPage, carousel.cardCount, index)}
+                  lightweight={denseArtistShelf}
+                />
+              ))}
+                  </>
+                );
+              })()}
+            </section>
+          )}
+        </>
       )}
 
       <Dialog open={bioDialogOpen} onOpenChange={setBioDialogOpen}>
-        <DialogContent className="flex w-[min(1120px,calc(100vw-32px))] max-w-[1120px] flex-col gap-0 overflow-hidden p-0">
-          <DialogHeader className="border-b border-white/10 px-8 py-6">
+        <DialogContent className="artist-biography-dialog flex w-[min(1120px,calc(100vw-32px))] max-w-[1120px] flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="border-b border-white/10 px-8 py-6 pr-20">
             <DialogTitle className="text-2xl font-bold tracking-tight">Artist Biography</DialogTitle>
           </DialogHeader>
           <div className="min-h-0 max-h-[min(72vh,calc(100vh-10rem))] overflow-y-auto px-8 py-8">

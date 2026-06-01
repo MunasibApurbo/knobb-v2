@@ -35,7 +35,6 @@ function SettingsSnapshot() {
     touchPlaybackBatterySaver,
     downloadQuality,
     downloadFilenameTemplate,
-    tidalPlaybackProvider,
     showFullScreenLyrics,
     fullScreenBackgroundColor,
     fullScreenBackgroundCustomColor,
@@ -49,7 +48,6 @@ function SettingsSnapshot() {
     setTouchPlaybackBatterySaver,
     setDownloadQuality,
     setDownloadFilenameTemplate,
-    setTidalPlaybackProvider,
     setShowFullScreenLyrics,
     setFullScreenBackgroundColor,
     setFullScreenBackgroundCustomColor,
@@ -72,7 +70,6 @@ function SettingsSnapshot() {
       <div data-testid="touch-playback-battery-saver">{touchPlaybackBatterySaver}</div>
       <div data-testid="download-quality">{downloadQuality}</div>
       <div data-testid="download-filename-template">{downloadFilenameTemplate}</div>
-      <div data-testid="tidal-playback-provider">{tidalPlaybackProvider}</div>
       <div data-testid="show-fullscreen-lyrics">{String(showFullScreenLyrics)}</div>
       <div data-testid="fullscreen-background-color">{fullScreenBackgroundColor}</div>
       <div data-testid="fullscreen-background-custom-color">{fullScreenBackgroundCustomColor}</div>
@@ -110,9 +107,6 @@ function SettingsSnapshot() {
       </button>
       <button type="button" onClick={() => setDownloadFilenameTemplate("{artist} - {title}")}>
         Use artist title template
-      </button>
-      <button type="button" onClick={() => setTidalPlaybackProvider("hifi-first")}>
-        Prefer HiFi playback
       </button>
       <button type="button" onClick={() => setShowFullScreenLyrics(false)}>
         Hide fullscreen lyrics
@@ -191,7 +185,6 @@ describe("SettingsProvider", () => {
     expect(screen.getByTestId("touch-playback-battery-saver")).toHaveTextContent("off");
     expect(screen.getByTestId("download-quality")).toHaveTextContent("high");
     expect(screen.getByTestId("download-filename-template")).toHaveTextContent("{trackNumber} - {artist} - {title}");
-    expect(screen.getByTestId("tidal-playback-provider")).toHaveTextContent("qobuz-first");
     expect(screen.getByTestId("show-fullscreen-lyrics")).toHaveTextContent("true");
     expect(screen.getByTestId("fullscreen-background-color")).toHaveTextContent("black");
     expect(screen.getByTestId("fullscreen-background-custom-color")).toHaveTextContent("#101010");
@@ -235,22 +228,7 @@ describe("SettingsProvider", () => {
     expect(document.documentElement.getAttribute("data-website-mode")).toBe("roundish");
   });
 
-  it("hydrates and persists the saved playback provider preference", async () => {
-    window.localStorage.setItem("tidal-playback-provider", "hifi-first");
 
-    render(
-      <SettingsProvider>
-        <SettingsSnapshot />
-      </SettingsProvider>
-    );
-
-    expect(screen.getByTestId("tidal-playback-provider")).toHaveTextContent("hifi-first");
-
-    fireEvent.click(screen.getByRole("button", { name: "Prefer HiFi playback" }));
-
-    expect(screen.getByTestId("tidal-playback-provider")).toHaveTextContent("hifi-first");
-    expect(window.localStorage.getItem("tidal-playback-provider")).toBe("hifi-first");
-  });
 
   it("normalizes saved edgy website mode to roundish", async () => {
     window.localStorage.setItem("website-mode", "edgy");

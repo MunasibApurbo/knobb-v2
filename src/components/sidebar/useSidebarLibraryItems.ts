@@ -10,6 +10,7 @@ import type { UserPlaylist } from "@/hooks/library/usePlaylists";
 import type { Track } from "@/types/music";
 import type { FilterType, LibrarySort, SidebarLibraryItem } from "@/components/sidebar/sidebarTypes";
 import { getLatestLikedSongsArtwork } from "@/lib/utils/likedSongsArtwork";
+import { buildArtistPath, buildPlaylistPath } from "@/lib/ui/mediaNavigation";
 
 type UseSidebarLibraryItemsOptions = {
   favoriteArtists: FavoriteArtist[];
@@ -91,11 +92,9 @@ export function useSidebarLibraryItems({
       }
 
       const createdAt = Date.parse(playlist.created_at);
-      const isTidalPlaylist = normalizedSource !== "local";
-      const playlistKind = isTidalPlaylist ? "tidal" : "user";
-      const playlistPath = isTidalPlaylist
-        ? `/playlist/${playlist.playlist_id}`
-        : `/my-playlist/${playlist.playlist_id}`;
+      const isExternalPlaylist = normalizedSource !== "local";
+      const playlistKind = normalizedSource === "qobuz" ? "qobuz" : normalizedSource === "youtube-music" ? "youtube-music" : isExternalPlaylist ? "tidal" : "user";
+      const playlistPath = buildPlaylistPath({ kind: playlistKind, playlistId: playlist.playlist_id }) || "";
 
       items.push({
         type: "playlist",
@@ -139,14 +138,16 @@ export function useSidebarLibraryItems({
         albumId: album.album_id,
         albumArtist: album.album_artist,
         createdAt: new Date(album.created_at).getTime(),
-        active: pathname.includes(`/album/tidal-${album.album_id}`),
+        active: pathname.includes(`/album/qobuz-${album.album_id}`),
         variant: "default",
         onClick: () => openSavedAlbum(album),
       });
     });
 
     favoriteArtists.forEach((artist) => {
-      const isArtistRouteMatch = pathname.includes(`/artist/${artist.artist_id}`);
+      const isArtistRouteMatch =
+        pathname.includes(`/artist/${artist.artist_id}`) ||
+        pathname.includes(`/artist/qobuz-${artist.artist_id}`);
       const isArtistSearchMatch =
         pathname.startsWith("/artist/search") &&
         normalizedArtistNameFromSearch === artist.artist_name.trim().toLocaleLowerCase();
@@ -161,7 +162,7 @@ export function useSidebarLibraryItems({
         createdAt: new Date(artist.created_at).getTime(),
         active: isArtistRouteMatch || isArtistSearchMatch,
         variant: "artist",
-        onClick: () => navigate(`/artist/${artist.artist_id}?name=${encodeURIComponent(artist.artist_name)}`),
+        onClick: () => navigate(buildArtistPath(artist.artist_id, artist.artist_name, "qobuz")),
       });
     });
 

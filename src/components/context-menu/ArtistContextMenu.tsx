@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { useFavoriteArtists } from "@/contexts/FavoriteArtistsContext";
 import { usePlayerCommands } from "@/contexts/PlayerContext";
-import { getTidalImageUrl, searchArtists } from "@/lib/api/musicApi";
+import { searchQobuzArtists } from "@/lib/api/qobuzCatalogApi";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -25,7 +25,7 @@ interface ArtistContextMenuProps {
   artistId?: number | string;
   artistName: string;
   artistImageUrl?: string | null;
-  source?: "tidal" | "youtube-music";
+  source?: "qobuz" | "youtube-music";
   children: React.ReactNode;
 }
 
@@ -33,7 +33,7 @@ export function ArtistContextMenu({
   artistId,
   artistName,
   artistImageUrl,
-  source = "tidal",
+  source = "qobuz",
   children,
 }: ArtistContextMenuProps) {
   const navigate = useNavigate();
@@ -42,10 +42,10 @@ export function ArtistContextMenu({
   const { isFavorite, toggleFavorite } = useFavoriteArtists();
   const [isSaving, setIsSaving] = useState(false);
   const [resolvedArtistId, setResolvedArtistId] = useState<number | string | null>(artistId ?? null);
-  const [resolvedArtistSource, setResolvedArtistSource] = useState<"tidal" | "youtube-music">(source);
+  const [resolvedArtistSource, setResolvedArtistSource] = useState<"qobuz" | "youtube-music">(source);
   const [resolvedArtistImageUrl, setResolvedArtistImageUrl] = useState<string | null>(artistImageUrl ?? null);
 
-  const favorite = typeof resolvedArtistId === "number" && resolvedArtistSource === "tidal"
+  const favorite = typeof resolvedArtistId === "number" && resolvedArtistSource === "qobuz"
     ? isFavorite(resolvedArtistId)
     : false;
 
@@ -61,7 +61,7 @@ export function ArtistContextMenu({
     const query = artistName.trim();
     if (!query) return null;
 
-    const results = await searchArtists(query, 8).catch(() => []);
+    const results = await searchQobuzArtists(query, 8).catch(() => []);
     const normalizedQuery = query.toLowerCase();
     const match =
       results.find((artist) => artist.name.trim().toLowerCase() === normalizedQuery) ||
@@ -70,14 +70,14 @@ export function ArtistContextMenu({
 
     if (!match) return null;
 
-    const nextImageUrl = match.picture ? getTidalImageUrl(match.picture, "1080x720") : resolvedArtistImageUrl || undefined;
+    const nextImageUrl = match.picture || resolvedArtistImageUrl || undefined;
     setResolvedArtistId(match.id);
-    setResolvedArtistSource("tidal");
+    setResolvedArtistSource("qobuz");
     setResolvedArtistImageUrl(nextImageUrl || null);
 
     return {
       id: match.id,
-      source: "tidal",
+      source: "qobuz",
       imageUrl: nextImageUrl,
     };
   };
@@ -89,7 +89,7 @@ export function ArtistContextMenu({
       return;
     }
 
-    navigate(buildArtistPath(resolved.id, artistName, resolved.source as "tidal" | "youtube-music" | "local"));
+    navigate(buildArtistPath(resolved.id, artistName, resolved.source as "tidal" | "qobuz" | "youtube-music" | "local"));
   };
 
   const handleOpenArtistMix = async () => {
@@ -100,7 +100,7 @@ export function ArtistContextMenu({
       return;
     }
 
-    navigate(buildArtistMixPath(resolved.id, artistName, resolved.source as "tidal" | "youtube-music" | "local"));
+    navigate(buildArtistMixPath(resolved.id, artistName, resolved.source as "tidal" | "qobuz" | "youtube-music" | "local"));
   };
 
   const handlePlay = async () => {
@@ -111,13 +111,18 @@ export function ArtistContextMenu({
       return;
     }
 
-    await playArtist(resolved.id, artistName);
+    if (resolved.source !== "qobuz") {
+      toast.error("Artist playback is not available for this source yet");
+      return;
+    }
+
+    await playArtist(resolved.id, artistName, resolved.source);
   };
 
   const handleToggleFavorite = async () => {
     if (isSaving) return;
 
-    if (resolvedArtistSource !== "tidal") {
+    if (resolvedArtistSource !== "qobuz") {
       toast.error("Saving favorite artists is currently available for catalog artists only");
       return;
     }

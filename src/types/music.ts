@@ -1,6 +1,6 @@
 export interface Track {
     id: string;
-    source?: "tidal" | "youtube-music" | "local";
+    source?: "tidal" | "qobuz" | "youtube-music" | "local";
     sourceId?: string;
     tidalId?: number;
     albumId?: number | string;

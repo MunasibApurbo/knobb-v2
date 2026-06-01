@@ -25,7 +25,7 @@ export function DetailActionBar({
   return (
     <section
       className={cn(
-        "detail-action-bar grid overflow-hidden rounded-[var(--control-radius)] border border-white/10 bg-black/24 shadow-[inset_0_1px_0_rgba(255,255,255,0.035)] grid-cols-2 md:[grid-template-columns:repeat(var(--detail-action-columns),minmax(0,1fr))]",
+        "detail-action-bar grid grid-cols-2 md:[grid-template-columns:repeat(var(--detail-action-columns),minmax(0,1fr))]",
         className,
       )}
       style={{ "--detail-action-columns": columns } as CSSProperties}

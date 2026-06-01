@@ -190,13 +190,13 @@ export function parsePlaylistTracks(tracks: SourceTrack[]): TidalTrack[] {
 
 export function getTidalImageUrl(coverId: string, size = "750x750"): string {
   if (!coverId) return "/placeholder.svg";
-  if (/^https?:\/\//i.test(coverId)) return coverId;
+  if (coverId.startsWith("/") || /^https?:\/\//i.test(coverId)) return coverId;
   return `${TIDAL_IMAGE_BASE}/${coverId.replace(/-/g, "/")}/${size}.jpg`;
 }
 
 export function getTidalVideoImageUrl(imageId: string, size = "1280x720"): string {
   if (!imageId) return "/placeholder.svg";
-  if (/^https?:\/\//i.test(imageId)) return imageId;
+  if (imageId.startsWith("/") || /^https?:\/\//i.test(imageId)) return imageId;
   return `${TIDAL_IMAGE_BASE}/${imageId.replace(/-/g, "/")}/${size}.jpg`;
 }
 
@@ -210,6 +210,8 @@ export function tidalTrackToAppTrack(track: TidalTrack): Track {
 
   return {
     id: `tidal-${track.id}`,
+    source: "tidal",
+    sourceId: String(track.id),
     tidalId: track.id,
     albumId: track.album?.id,
     artistId: track.artist?.id,

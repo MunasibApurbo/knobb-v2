@@ -1,9 +1,15 @@
+import { Suspense } from "react";
 import { Routes, Route } from "react-router-dom";
+import { RouteLoadingFallback } from "@/components/app/RouteLoadingFallback";
 import type { InternalRouteDefinition } from "@/lib/navigation/internalRouteRegistry";
 
 function renderPlainRoute(route: InternalRouteDefinition) {
   const RouteComponent = route.component;
-  return <RouteComponent />;
+  return (
+    <Suspense fallback={<RouteLoadingFallback />}>
+      <RouteComponent />
+    </Suspense>
+  );
 }
 
 export function InternalRouteSet({

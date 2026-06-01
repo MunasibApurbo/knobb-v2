@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { readStartupPerformanceBudget } from "@/lib/utils/performanceProfile";
 import { preloadHrefRoute } from "@/lib/navigation/routePreload";
+import { preloadArtistData } from "@/hooks/data/useArtistPageData";
+import { preloadAlbum } from "@/lib/track/trackContextPreload";
 
 function getPreloadAnchor(target: EventTarget | null) {
   if (!(target instanceof Element)) {
@@ -48,6 +50,36 @@ export function NavigationIntentPreloader() {
       }
 
       void preloadHrefRoute(href);
+
+      // Data prefetching on intent!
+      try {
+        const urlObj = new URL(href, window.location.origin);
+        const path = urlObj.pathname;
+        const searchParams = urlObj.searchParams;
+
+        if (path.startsWith("/artist/")) {
+          const artistId = path.split("/")[2];
+          const name = searchParams.get("name") || "";
+          if (artistId && name) {
+            void preloadArtistData(name, artistId);
+          }
+        } else if (path.startsWith("/album/")) {
+          const albumId = path.split("/")[2];
+          const title = searchParams.get("title") || "";
+          const artist = searchParams.get("artist") || "";
+          if (albumId && title) {
+            void preloadAlbum({
+              id: albumId,
+              title,
+              artist,
+              coverUrl: "",
+              source: albumId.startsWith("qobuz-") ? "qobuz" : (albumId.startsWith("ytm-") ? "youtube-music" : "tidal"),
+            }, path);
+          }
+        }
+      } catch (e) {
+        // Safe fallback
+      }
     };
 
     document.addEventListener("focusin", handleIntent, { capture: true });

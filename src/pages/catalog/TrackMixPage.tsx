@@ -21,17 +21,75 @@ import { startPlaylistDrag } from "@/lib/playlist/playlistDrag";
 import { copyPlainTextToClipboard } from "@/lib/ui/mediaNavigation";
 import { isSameTrack } from "@/lib/track/trackIdentity";
 
+type TrackMixCacheEntry = {
+  mix: TidalMix;
+  tracks: Track[];
+};
+
+const trackMixCache = new Map<string, TrackMixCacheEntry>();
+
+const LOCAL_STORAGE_MIX_CACHE_KEY = "knobb:mix_cache:v2";
+const MAX_LOCAL_STORAGE_MIXES = 20;
+
+function loadTrackMixCache() {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_STORAGE_MIX_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        parsed.forEach(([key, value]) => {
+          trackMixCache.set(key, value);
+        });
+      }
+    }
+  } catch (e) {
+    console.warn("Failed to load track mix cache from localStorage", e);
+  }
+}
+
+function persistTrackMixCache() {
+  if (typeof window === "undefined") return;
+  try {
+    const entries = Array.from(trackMixCache.entries()).slice(-MAX_LOCAL_STORAGE_MIXES);
+    window.localStorage.setItem(LOCAL_STORAGE_MIX_CACHE_KEY, JSON.stringify(entries));
+  } catch (e) {
+    console.warn("Failed to persist track mix cache to localStorage", e);
+  }
+}
+
+loadTrackMixCache();
+
 export default function TrackMixPage() {
   const { mixId } = useParams();
   const [searchParams] = useSearchParams();
   const { play, currentTrack, isPlaying, togglePlay } = usePlayer();
   const { isLiked, toggleLike } = useLikedSongs();
-  const [mix, setMix] = useState<TidalMix | null>(null);
-  const [tracks, setTracks] = useState<Track[]>([]);
-  const [loading, setLoading] = useState(true);
+  
+  const cacheKey = mixId || "";
+  const cached = cacheKey ? trackMixCache.get(cacheKey) : null;
+
+  const [mix, setMix] = useState<TidalMix | null>(() => cached?.mix ?? null);
+  const [tracks, setTracks] = useState<Track[]>(() => cached?.tracks ?? []);
+  const [loading, setLoading] = useState(() => !cached);
   const [error, setError] = useState(false);
   const [sharePending, setSharePending] = useState(false);
   const fetchedRef = useRef<string>("");
+
+  useEffect(() => {
+    if (!mixId) return;
+    const entry = trackMixCache.get(mixId);
+    if (entry) {
+      setMix(entry.mix);
+      setTracks(entry.tracks);
+      setLoading(false);
+    } else {
+      setMix(null);
+      setTracks([]);
+      setLoading(true);
+    }
+    setError(false);
+  }, [mixId]);
 
   const fallbackTitle = searchParams.get("title") || "Track Mix";
   const fallbackArtist = searchParams.get("artist") || "";
@@ -65,7 +123,10 @@ export default function TrackMixPage() {
 
   const loadMix = useCallback(async () => {
     if (!mixId) return;
-    setLoading(true);
+    const hasCache = trackMixCache.has(mixId);
+    if (!hasCache) {
+      setLoading(true);
+    }
     setError(false);
 
     try {
@@ -80,6 +141,11 @@ export default function TrackMixPage() {
       setMix(mixInfo);
       setTracks(appTracks);
       setError(!mixInfo && appTracks.length === 0);
+      
+      if (mixInfo && appTracks.length > 0) {
+        trackMixCache.set(mixId, { mix: mixInfo, tracks: appTracks });
+        persistTrackMixCache();
+      }
     } catch (loadError) {
       console.error("Failed to load mix:", loadError);
       setError(true);
@@ -187,7 +253,20 @@ export default function TrackMixPage() {
           </Button>
         </DetailActionBar>
 
-        {tracks.length > 0 ? (
+        {loading ? (
+          <section className="border border-white/10 bg-white/[0.02] p-3">
+            {Array.from({ length: 10 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-4 py-3 px-4 border-b border-white/[0.02]">
+                <div className="w-6 h-5 rounded bg-white/[0.04] animate-pulse flex items-center justify-center text-xs text-white/20">{i + 1}</div>
+                <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+                  <div className="h-4 rounded bg-white/[0.07] animate-pulse" style={{ width: `${55 + i * 4}%`, maxWidth: "260px" }} />
+                  <div className="h-3 rounded bg-white/[0.04] animate-pulse" style={{ width: `${35 + i * 2}%`, maxWidth: "140px" }} />
+                </div>
+                <div className="w-10 h-3.5 rounded bg-white/[0.04] animate-pulse shrink-0" />
+              </div>
+            ))}
+          </section>
+        ) : tracks.length > 0 ? (
           <section className="border border-white/10 bg-white/[0.02]">
             <VirtualizedTrackList
               items={tracks}

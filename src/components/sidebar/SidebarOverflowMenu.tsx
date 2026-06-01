@@ -23,9 +23,12 @@ export function SidebarOverflowMenu({ align, buttonClassName }: SidebarOverflowM
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className={cn(buttonClassName, "menu-sweep-hover relative hover:bg-transparent")}>
-          <MoreHorizontal className="h-5 w-5" absoluteStrokeWidth />
-        </Button>
+        <button
+          type="button"
+          className={cn(buttonClassName, "relative")}
+        >
+          <MoreHorizontal className="h-5 w-5 transition-transform duration-300 group-hover:scale-110" absoluteStrokeWidth />
+        </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align={align}

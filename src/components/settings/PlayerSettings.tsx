@@ -1,4 +1,4 @@
-import { Settings2, AudioLines, Blend, Moon, Volume2, Music, Waves } from "@/lib/icons/lucide-wrapper";
+import { Settings2, AudioLines, Blend, Moon } from "@/lib/icons/lucide-wrapper";
 import { usePlayer } from "@/contexts/PlayerContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -86,12 +86,6 @@ export function PlayerSettings() {
     setQuality,
     setSleepTimer,
     sleepTimerEndsAt,
-    normalizationEnabled,
-    setNormalizationEnabled,
-    preservePitchEnabled,
-    setPreservePitchEnabled,
-    equalizerEnabled,
-    setEqualizerEnabled,
   } = usePlayer();
   const { seekbarStyle } = useSettings();
   const { language } = useLanguage();
@@ -122,7 +116,7 @@ export function PlayerSettings() {
     return closest / 60;
   }, [sleepTimerMinutes]);
   const currentTrackSource = currentTrack ? getTrackSource(currentTrack) : null;
-  const shouldLimitTrackOptions = currentTrackSource !== "tidal" && currentTrackSource !== "qobuz";
+  const shouldLimitTrackOptions = currentTrackSource !== "qobuz";
   const deliveredAudioQuality = useMemo(() => (
     getAudioQualityTierFromResolvedLabel(
       resolvedAudioQualityLabel,
@@ -135,7 +129,7 @@ export function PlayerSettings() {
       null,
       currentTrackSource,
     );
-    const catalogCapability = currentTrackSource === "tidal" || currentTrackSource === "qobuz"
+    const catalogCapability = currentTrackSource === "qobuz"
       ? null
       : currentTrack?.audioQuality || null;
 
@@ -216,8 +210,8 @@ export function PlayerSettings() {
             />
             <div className="flex flex-wrap gap-2">
               {audioQualityOptions.map((option) => {
-                const active = option.value === displayedResolvedAudioTier;
-                const requested = option.value === effectiveRequestedQuality;
+                const active = option.value !== "AUTO" && option.value === displayedResolvedAudioTier;
+                const requested = option.value === quality || option.value === effectiveRequestedQuality;
                 const optionRank = option.value === "AUTO"
                   ? -1
                   : getQualityRank(option.value, currentTrackSource);
@@ -243,19 +237,14 @@ export function PlayerSettings() {
                     aria-disabled={unavailable}
                     data-audio-quality-state={active ? "playing" : requested ? "requested" : unavailable ? "unavailable" : "available"}
                     title={unavailable ? `${option.label} is not available for this stream` : option.label}
-                    className={`${optionButtonClassName} ${interactiveClass} ${stateClass}`}
+                    className={`flex items-center justify-center px-3 py-1.5 rounded-full text-xs border font-bold transition-[background-color,border-color,color,opacity,box-shadow] ${interactiveClass} ${stateClass}`}
                     onClick={() => {
                       if (!unavailable) {
                         setQuality(option.value);
                       }
                     }}
                   >
-                    <span className="block leading-tight">{option.label}</span>
-                    {option.tag ? (
-                      <span className="mt-0.5 block text-[10px] font-medium leading-tight opacity-70">
-                        {option.tag}
-                      </span>
-                    ) : null}
+                    <span className="leading-tight">{option.label}</span>
                   </button>
                 );
               })}

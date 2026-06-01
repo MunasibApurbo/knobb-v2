@@ -92,6 +92,7 @@ export const TrackListRow = memo(forwardRef<HTMLDivElement, TrackListRowProps>(f
       title={track.album}
       albumId={track.albumId}
       artistName={track.artist}
+      source={track.source === "youtube-music" ? "youtube-music" : "qobuz"}
       className={cn(
         "block truncate text-[0.85rem]",
         isCurrent ? "text-[hsl(var(--dynamic-accent-foreground))] hover:text-[hsl(var(--dynamic-accent-foreground))]" : "text-white/56 transition-colors duration-200 group-hover:text-[hsl(var(--dynamic-accent-foreground))]",

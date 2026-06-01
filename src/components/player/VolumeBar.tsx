@@ -277,7 +277,7 @@ export function VolumeBar({
         return (
           <motion.div
             key={i}
-            className={`volume-bar-segment flex-1 origin-bottom ${isActive ? "volume-bar-segment-active" : "volume-bar-segment-inactive"}`}
+            className={`volume-bar-segment flex-1 rounded-full origin-bottom ${isActive ? "volume-bar-segment-active" : "volume-bar-segment-inactive"}`}
             animate={{
               scaleY: heightPct,
               opacity: isActive ? 1 : 0.6,

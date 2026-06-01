@@ -2,7 +2,6 @@ import {
   API_INSTANCE_POOL,
   STREAMING_INSTANCE_POOL,
   musicCore,
-  type QobuzTrackStream,
   type EndpointLatencySnapshot,
   type SourceAlbum,
   type SourceArtist,
@@ -49,12 +48,12 @@ import {
 } from "@/lib/api/musicApiTransforms";
 import { getLyricsFallbackCandidateIds, getCleanLyricsSearchQuery } from "@/lib/track/musicLyricsVariants";
 import {
-  fetchOfficialTidalAlbum,
-  fetchOfficialTidalArtist,
-  fetchOfficialTidalPlaylist,
-  fetchOfficialTidalTrack,
-  fetchOfficialTidalVideo,
-} from "@/lib/api/tidalDirectApi";
+  getQobuzArtistById,
+  getQobuzPlaylistWithTracks,
+  qobuzTrackToAppTrack,
+  getQobuzAlbumWithTracks,
+  getQobuzTrackInfo,
+} from "@/lib/api/qobuzCatalogApi";
 
 export { API_INSTANCE_POOL, STREAMING_INSTANCE_POOL };
 export type { EndpointLatencySnapshot };
@@ -79,6 +78,7 @@ export {
   filterAudioTracks,
   getTidalImageUrl,
   hexToHsl,
+  qobuzTrackToAppTrack,
   tidalTrackToAppTrack,
 };
 
@@ -141,11 +141,13 @@ const artistImageCache = new Map<string, string>();
 const artistImageResolvers = new Map<string, Promise<string>>();
 const lyricsCache = new Map<number, LyricsResult>();
 const playbackSourceCache = new Map<string, PlaybackSource>();
-const ARTIST_IMAGE_STORAGE_PREFIX = "knobb-artist-image";
+const ARTIST_IMAGE_STORAGE_PREFIX = "knobb-artist-profile-image-v2";
 const LYRICS_INSTANCE_CACHE_TTL_MS = 1000 * 60 * 15;
 let cachedLyricsInstanceUrls: { urls: string[]; timestamp: number } | null = null;
 
 export type PlaybackSource = {
+  availableAudioQualityLabels?: string[];
+  audioQualityLabel?: string;
   url: string;
   type: "direct" | "dash" | "hls";
 };
@@ -270,12 +272,12 @@ export function getCachedArtistImageUrl(
   }
 
   const inMemoryImage = artistImageCache.get(cacheKey);
-  if (inMemoryImage) {
+  if (inMemoryImage && inMemoryImage !== "/placeholder.svg") {
     return inMemoryImage;
   }
 
   const persistedImage = readPersistedArtistImageUrl(cacheKey);
-  if (persistedImage) {
+  if (persistedImage && persistedImage !== "/placeholder.svg") {
     artistImageCache.set(cacheKey, persistedImage);
     return persistedImage;
   }
@@ -308,11 +310,11 @@ export async function searchArtists(query: string, limit = 20): Promise<TidalArt
 }
 
 export async function getArtistById(artistId: number): Promise<TidalArtist | null> {
-  const officialArtist = await fetchOfficialTidalArtist(artistId)
-    .then((artist) => mapArtist(artist as SourceArtist))
-    .catch(() => null);
-  if (officialArtist) {
-    return officialArtist;
+  try {
+    const qobuzArtist = await getQobuzArtistById(artistId);
+    if (qobuzArtist) return qobuzArtist;
+  } catch {
+    // Continue fallback
   }
 
   try {
@@ -468,7 +470,7 @@ export async function resolveArtistImageUrl(
   const cached =
     artistImageCache.get(cacheKey) ||
     readPersistedArtistImageUrl(cacheKey);
-  if (cached) {
+  if (cached && cached !== "/placeholder.svg") {
     artistImageCache.set(cacheKey, cached);
     return cached;
   }
@@ -479,6 +481,17 @@ export async function resolveArtistImageUrl(
   const resolution = (async () => {
     const hasArtistId = Number.isFinite(artistId) && artistId > 0;
     const normalizedArtistName = artistName?.trim().toLowerCase() || "";
+
+    if (hasArtistId) {
+      try {
+        const qobuzArtist = await getQobuzArtistById(artistId).catch(() => null);
+        if (qobuzArtist?.picture && qobuzArtist.picture !== "/placeholder.svg") {
+          return qobuzArtist.picture;
+        }
+      } catch (e) {
+        console.error("Dynamic Qobuz artist image resolution failed:", e);
+      }
+    }
 
     const artist = hasArtistId ? await getArtistById(artistId).catch(() => null) : null;
     if (artist?.picture) {
@@ -502,27 +515,13 @@ export async function resolveArtistImageUrl(
       }
     }
 
-    if (hasArtistId) {
-      const topTracks = await getArtistPopularTracks(artistId, 6).catch(() => [] as TidalTrack[]);
-      const topTrackCover = topTracks.find((track) => track.album?.cover)?.album?.cover;
-      if (topTrackCover) {
-        return getTidalImageUrl(topTrackCover, "750x750");
-      }
-    }
-
-    if (hasArtistId) {
-      const albums = await getArtistAlbums(artistId).catch(() => [] as TidalAlbum[]);
-      const albumCover = albums.find((album) => album.cover)?.cover;
-      if (albumCover) {
-        return getTidalImageUrl(albumCover, "750x750");
-      }
-    }
-
     return preferredImageUrl || "/placeholder.svg";
   })()
     .then((resolvedImageUrl) => {
-      artistImageCache.set(cacheKey, resolvedImageUrl);
-      persistArtistImageUrl(cacheKey, resolvedImageUrl);
+      if (resolvedImageUrl && resolvedImageUrl !== "/placeholder.svg") {
+        artistImageCache.set(cacheKey, resolvedImageUrl);
+        persistArtistImageUrl(cacheKey, resolvedImageUrl);
+      }
       return resolvedImageUrl;
     })
     .finally(() => {
@@ -579,43 +578,38 @@ export async function getAlbumTracks(albumId: number): Promise<TidalTrack[]> {
   }
 }
 
-export async function getAlbumWithTracks(albumId: number): Promise<AlbumResult> {
-  const officialAlbumPromise = fetchOfficialTidalAlbum(albumId)
-    .then((album) => mapAlbum(album as SourceAlbum))
-    .catch(() => null);
-
+export async function getAlbumWithTracks(albumId: number | string): Promise<AlbumResult> {
   try {
-    const [result, officialAlbum] = await Promise.all([
-      musicCore.getAlbum(albumId),
-      officialAlbumPromise,
-    ]);
-    return {
-      album: officialAlbum || mapAlbum(result.album),
-      tracks: result.tracks
-        .map((track) => mapTrack(track))
-        .filter((track): track is TidalTrack => Boolean(track)),
-    };
+    return await getQobuzAlbumWithTracks(albumId);
   } catch {
-    return { album: await officialAlbumPromise, tracks: [] };
+    const numericId = typeof albumId === "number" ? albumId : Number(String(albumId).replace(/^qobuz-/, ""));
+    try {
+      const result = await musicCore.getAlbum(numericId);
+      return {
+        album: mapAlbum(result.album),
+        tracks: result.tracks
+          .map((track) => mapTrack(track))
+          .filter((track): track is TidalTrack => Boolean(track)),
+      };
+    } catch {
+      return { album: null, tracks: [] };
+    }
   }
 }
 
 export async function getPlaylistWithTracks(playlistId: string): Promise<PlaylistResult> {
-  const officialPlaylistPromise = fetchOfficialTidalPlaylist(playlistId)
-    .then((playlist) => mapPlaylist(playlist as SourcePlaylist))
-    .catch(() => null);
-
   try {
-    const [result, officialPlaylist] = await Promise.all([
-      musicCore.getPlaylist(playlistId),
-      officialPlaylistPromise,
-    ]);
-    return {
-      playlist: officialPlaylist || mapPlaylist(result.playlist),
-      tracks: parsePlaylistTracks(result.tracks),
-    };
+    return await getQobuzPlaylistWithTracks(playlistId);
   } catch {
-    return { playlist: await officialPlaylistPromise, tracks: [] };
+    try {
+      const result = await musicCore.getPlaylist(playlistId);
+      return {
+        playlist: mapPlaylist(result.playlist),
+        tracks: parsePlaylistTracks(result.tracks),
+      };
+    } catch {
+      return { playlist: null, tracks: [] };
+    }
   }
 }
 
@@ -789,29 +783,22 @@ export async function getHifiApiInfo() {
 }
 
 export async function getTrackInfo(trackId: number): Promise<TidalTrack | null> {
-  const officialTrack = await fetchOfficialTidalTrack(trackId)
-    .then((track) => mapTrack(track as SourceTrack))
-    .catch(() => null);
-  if (officialTrack) {
-    return officialTrack;
+  try {
+    const qobuzTrack = await getQobuzTrackInfo(trackId);
+    if (qobuzTrack) return qobuzTrack;
+  } catch {
+    // Continue fallback
   }
 
   try {
     const track = await musicCore.getTrackMetadata(trackId);
     return mapTrack(track);
   } catch {
-    return getVideoInfo(trackId);
+    return null;
   }
 }
 
 export async function getVideoInfo(videoId: number): Promise<TidalTrack | null> {
-  const officialVideo = await fetchOfficialTidalVideo(videoId)
-    .then((video) => mapTrack(video as SourceTrack))
-    .catch(() => null);
-  if (officialVideo) {
-    return officialVideo;
-  }
-
   try {
     const video = await musicCore.getVideo(videoId);
     return mapTrack(video.track);
@@ -821,16 +808,12 @@ export async function getVideoInfo(videoId: number): Promise<TidalTrack | null> 
 }
 
 export async function getStreamUrl(trackId: number, quality = "HIGH"): Promise<string | null> {
-  for (const attempt of qualityAttempts(quality)) {
-    try {
-      const streamUrl = await musicCore.getStreamUrl(trackId, attempt);
-      if (streamUrl) return streamUrl;
-    } catch {
-      continue;
-    }
+  try {
+    const resolution = await getPlaybackSourceWithQuality(trackId, quality);
+    return resolution?.source.url || null;
+  } catch {
+    return null;
   }
-
-  return null;
 }
 
 export async function getPlaybackSource(trackId: number, quality = "HIGH"): Promise<PlaybackSource | null> {
@@ -838,10 +821,50 @@ export async function getPlaybackSource(trackId: number, quality = "HIGH"): Prom
   return resolution?.source || null;
 }
 
+export async function getQobuzPlaybackSourceWithQuality(trackId: number | string, quality = "HIGH"): Promise<PlaybackSourceResolution | null> {
+  const normalizedTrackId = String(trackId || "").trim();
+  if (!normalizedTrackId) {
+    return null;
+  }
+
+  for (const attempt of qualityAttempts(quality)) {
+    const cacheKey = `qobuz-direct:${normalizedTrackId}:${attempt}`;
+    const cached = playbackSourceCache.get(cacheKey);
+    if (cached) {
+      return {
+        quality: normalizeResolvedAudioQuality(attempt),
+        capability: null,
+        source: cached,
+      };
+    }
+
+    const qobuzStream = await musicCore.getQobuzTrackStreamById(normalizedTrackId, attempt);
+    if (qobuzStream?.url) {
+      const qobuzQuality = normalizeResolvedAudioQuality(qobuzStream.quality || attempt);
+      const source: PlaybackSource = {
+        ...(qobuzStream.audioQualityLabel ? { audioQualityLabel: qobuzStream.audioQualityLabel } : {}),
+        ...(qobuzStream.availableAudioQualityLabels.length > 0
+          ? { availableAudioQualityLabels: qobuzStream.availableAudioQualityLabels }
+          : {}),
+        type: "direct",
+        url: qobuzStream.url,
+      };
+      playbackSourceCache.set(cacheKey, source);
+      return {
+        quality: qobuzQuality,
+        capability: qobuzQuality,
+        source,
+      };
+    }
+  }
+
+  return null;
+}
+
 export async function getPlaybackSourceWithQuality(trackId: number, quality = "HIGH"): Promise<PlaybackSourceResolution | null> {
   let lastError: unknown = null;
   for (const attempt of qualityAttempts(quality)) {
-    const cacheKey = `${trackId}:${attempt}`;
+    const cacheKey = `${trackId}:${attempt}:binimum-hifi-api`;
     const cached = playbackSourceCache.get(cacheKey);
     if (cached) {
       return {
@@ -852,35 +875,6 @@ export async function getPlaybackSourceWithQuality(trackId: number, quality = "H
     }
 
     try {
-      const qobuzStream = await (
-        typeof musicCore.getQobuzTrackStream === "function"
-          ? musicCore.getQobuzTrackStream(trackId, attempt)
-          : musicCore.getQobuzTrackStreamUrl(trackId, attempt).then((url) => (
-              url
-                ? {
-                    url,
-                    quality: null,
-                    audioQualityLabel: null,
-                    availableAudioQualityLabels: [],
-                  } satisfies QobuzTrackStream
-                : null
-            ))
-      ).catch(() => null);
-      if (qobuzStream?.url) {
-        const source = {
-          ...(qobuzStream.audioQualityLabel ? { audioQualityLabel: qobuzStream.audioQualityLabel } : {}),
-          ...(qobuzStream.availableAudioQualityLabels.length > 0 ? { availableAudioQualityLabels: qobuzStream.availableAudioQualityLabels } : {}),
-          url: qobuzStream.url,
-          type: "direct" as const,
-        };
-        playbackSourceCache.set(cacheKey, source);
-        return {
-          quality: normalizeResolvedAudioQuality(qobuzStream.quality),
-          capability: normalizeResolvedAudioQuality(qobuzStream.quality),
-          source,
-        };
-      }
-
       const lookup = await musicCore.getTrack(trackId, attempt);
       const capability = normalizeResolvedAudioQuality(deriveTrackQuality(lookup.track) || lookup.track?.audioQuality);
       const source = lookup.originalTrackUrl
@@ -897,7 +891,29 @@ export async function getPlaybackSourceWithQuality(trackId: number, quality = "H
       };
     } catch (error) {
       lastError = error;
-      continue;
+    }
+
+    try {
+      const qobuzStream = await musicCore.getQobuzTrackStream(trackId, attempt);
+      if (qobuzStream?.url) {
+        const qobuzQuality = normalizeResolvedAudioQuality(qobuzStream.quality || attempt);
+        const source: PlaybackSource = {
+          ...(qobuzStream.audioQualityLabel ? { audioQualityLabel: qobuzStream.audioQualityLabel } : {}),
+          ...(qobuzStream.availableAudioQualityLabels.length > 0
+            ? { availableAudioQualityLabels: qobuzStream.availableAudioQualityLabels }
+            : {}),
+          type: "direct",
+          url: qobuzStream.url,
+        };
+        playbackSourceCache.set(cacheKey, source);
+        return {
+          quality: qobuzQuality,
+          capability: qobuzQuality,
+          source,
+        };
+      }
+    } catch (error) {
+      lastError = error;
     }
   }
 

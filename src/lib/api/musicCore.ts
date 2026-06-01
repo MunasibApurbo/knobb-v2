@@ -401,11 +401,6 @@ class MusicCoreClient {
   }
 
   async getStreamUrl(trackId: number, quality = "HI_RES_LOSSLESS") {
-    const qobuzStream = await this.getQobuzTrackStream(trackId, quality).catch(() => null);
-    if (qobuzStream?.url) {
-      return qobuzStream.url;
-    }
-
     return resolveStreamUrl(
       {
         cache: this.cache,
@@ -421,6 +416,125 @@ class MusicCoreClient {
   async getQobuzTrackStreamUrl(trackId: number, quality = "HI_RES_LOSSLESS") {
     const qobuzStream = await this.getQobuzTrackStream(trackId, quality);
     return qobuzStream?.url || null;
+  }
+
+  async searchQobuzCatalog(query: string, offset = 0) {
+    const instances = await this.instanceStore.getInstances("qobuz");
+    if (instances.length === 0) {
+      throw new Error("No Qobuz instances configured");
+    }
+
+    const searchParams = new URLSearchParams({
+      q: query,
+      offset: String(Math.max(0, offset)),
+    });
+
+    let lastError: unknown = null;
+    for (const instance of instances) {
+      try {
+        return await this.requestQobuzJson(instance, `/api/get-music?${searchParams.toString()}`);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error("Qobuz catalog search failed");
+  }
+
+  async getQobuzAlbumDetails(albumId: number | string) {
+    const normalizedAlbumId = String(albumId || "").trim();
+    if (!normalizedAlbumId) {
+      throw new Error("Qobuz album id is required");
+    }
+
+    const instances = await this.instanceStore.getInstances("qobuz");
+    if (instances.length === 0) {
+      throw new Error("No Qobuz instances configured");
+    }
+
+    const params = new URLSearchParams({ album_id: normalizedAlbumId });
+    let lastError: unknown = null;
+    for (const instance of instances) {
+      try {
+        return await this.requestQobuzJson(instance, `/api/get-album?${params.toString()}`);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error("Qobuz album lookup failed");
+  }
+
+  async getQobuzArtistDetails(artistId: number | string) {
+    const normalizedArtistId = String(artistId || "").trim();
+    if (!normalizedArtistId) {
+      throw new Error("Qobuz artist id is required");
+    }
+
+    const instances = await this.instanceStore.getInstances("qobuz");
+    if (instances.length === 0) {
+      throw new Error("No Qobuz instances configured");
+    }
+
+    const params = new URLSearchParams({ artist_id: normalizedArtistId });
+    let lastError: unknown = null;
+    for (const instance of instances) {
+      try {
+        return await this.requestQobuzJson(instance, `/api/get-artist?${params.toString()}`);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error("Qobuz artist lookup failed");
+  }
+
+  async getQobuzPlaylistDetails(playlistId: number | string) {
+    const normalizedPlaylistId = String(playlistId || "").trim();
+    if (!normalizedPlaylistId) {
+      throw new Error("Qobuz playlist id is required");
+    }
+
+    const instances = await this.instanceStore.getInstances("qobuz");
+    if (instances.length === 0) {
+      throw new Error("No Qobuz instances configured");
+    }
+
+    const params = new URLSearchParams({ playlist_id: normalizedPlaylistId });
+    let lastError: unknown = null;
+    for (const instance of instances) {
+      try {
+        return await this.requestQobuzJson(instance, `/api/get-playlist?${params.toString()}`);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error("Qobuz playlist lookup failed");
+  }
+
+  async getQobuzPlaylistTracks(playlistId: number | string) {
+    const normalizedPlaylistId = String(playlistId || "").trim();
+    if (!normalizedPlaylistId) {
+      throw new Error("Qobuz playlist id is required");
+    }
+
+    const instances = await this.instanceStore.getInstances("qobuz");
+    if (instances.length === 0) {
+      throw new Error("No Qobuz instances configured");
+    }
+
+    const params = new URLSearchParams({ playlist_id: normalizedPlaylistId });
+    let lastError: unknown = null;
+    for (const instance of instances) {
+      try {
+        return await this.requestQobuzJson(instance, `/api/get-playlist-tracks?${params.toString()}`);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error("Qobuz playlist tracks lookup failed");
   }
 
   async getQobuzTrackStream(trackId: number, quality = "HI_RES_LOSSLESS"): Promise<QobuzTrackStream | null> {
@@ -450,6 +564,51 @@ class MusicCoreClient {
 
     this.streamCache.set(cacheKey, qobuzResult.url);
     return qobuzResult;
+  }
+
+  async getQobuzTrackStreamById(trackId: number | string, quality = "HI_RES_LOSSLESS"): Promise<QobuzTrackStream | null> {
+    const normalizedTrackId = String(trackId || "").trim();
+    if (!normalizedTrackId) {
+      return null;
+    }
+
+    const cacheKey = `qobuz-direct:${normalizedTrackId}:${quality}`;
+    if (this.streamCache.has(cacheKey)) {
+      const cachedUrl = this.streamCache.get(cacheKey) || null;
+      return cachedUrl
+        ? {
+            url: cachedUrl,
+            quality: null,
+            audioQualityLabel: null,
+            availableAudioQualityLabels: [],
+          }
+        : null;
+    }
+
+    const instances = await this.instanceStore.getInstances("qobuz");
+    if (instances.length === 0) {
+      return null;
+    }
+
+    const downloadParams = new URLSearchParams({
+      track_id: normalizedTrackId,
+      quality: mapQobuzQuality(quality),
+    });
+
+    for (const instance of instances) {
+      try {
+        const streamJson = await this.requestQobuzJson(instance, `/api/download-music?${downloadParams.toString()}`);
+        const qobuzStream = getQobuzStreamFromDownloadPayload(streamJson);
+        if (qobuzStream?.url) {
+          this.streamCache.set(cacheKey, qobuzStream.url);
+          return qobuzStream;
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    return null;
   }
 
   async getVideo(videoId: number) {
@@ -587,33 +746,8 @@ class MusicCoreClient {
           quality: mapQobuzQuality(quality),
         });
         const streamJson = await this.requestQobuzJson(instance, `/api/download-music?${downloadParams.toString()}`);
-        const url = getQobuzDownloadUrl(streamJson);
-        if (url) {
-          const bitDepth = getQobuzDownloadNumericMetadata(streamJson, [
-            "bit_depth",
-            "bitDepth",
-            "maximum_bit_depth",
-            "maximumBitDepth",
-          ]);
-          const rawSampleRate = getQobuzDownloadNumericMetadata(streamJson, [
-            "sampling_rate",
-            "samplingRate",
-            "maximum_sampling_rate",
-            "maximumSamplingRate",
-          ]);
-          const sampleRateKhz = rawSampleRate && rawSampleRate > 1000
-            ? Math.round((rawSampleRate / 1000) * 10) / 10
-            : rawSampleRate;
-          const audioQualityLabel = formatQobuzAudioQualityLabel(bitDepth, sampleRateKhz);
-          const resolvedQuality = deriveQobuzResolvedQuality(bitDepth);
-
-          return {
-            url,
-            quality: audioQualityLabel ? resolvedQuality : null,
-            audioQualityLabel,
-            availableAudioQualityLabels: audioQualityLabel ? [audioQualityLabel] : [],
-          };
-        }
+        const qobuzStream = getQobuzStreamFromDownloadPayload(streamJson);
+        if (qobuzStream?.url) return qobuzStream;
       } catch {
         continue;
       }
@@ -730,6 +864,36 @@ class MusicCoreClient {
     }
     this.latencySamples.set(endpoint, existing);
   }
+}
+
+function getQobuzStreamFromDownloadPayload(payload: unknown): QobuzTrackStream | null {
+  const url = getQobuzDownloadUrl(payload);
+  if (!url) return null;
+
+  const bitDepth = getQobuzDownloadNumericMetadata(payload, [
+    "bit_depth",
+    "bitDepth",
+    "maximum_bit_depth",
+    "maximumBitDepth",
+  ]);
+  const rawSampleRate = getQobuzDownloadNumericMetadata(payload, [
+    "sampling_rate",
+    "samplingRate",
+    "maximum_sampling_rate",
+    "maximumSamplingRate",
+  ]);
+  const sampleRateKhz = rawSampleRate && rawSampleRate > 1000
+    ? Math.round((rawSampleRate / 1000) * 10) / 10
+    : rawSampleRate;
+  const audioQualityLabel = formatQobuzAudioQualityLabel(bitDepth, sampleRateKhz);
+  const resolvedQuality = deriveQobuzResolvedQuality(bitDepth);
+
+  return {
+    url,
+    quality: audioQualityLabel ? resolvedQuality : null,
+    audioQualityLabel,
+    availableAudioQualityLabels: audioQualityLabel ? [audioQualityLabel] : [],
+  };
 }
 
 export const musicCore = new MusicCoreClient();

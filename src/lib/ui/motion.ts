@@ -100,30 +100,14 @@ export function getSectionRevealVariants(
   motionEnabled: boolean,
   websiteMode: WebsiteMode = "roundish",
 ): Variants {
-  if (!motionEnabled) {
-    return {
-      hidden: { opacity: 1, y: 0 },
-      show: { opacity: 1, y: 0 },
-    };
-  }
-
-  const { duration, ease, depth } = getMotionProfile(websiteMode);
-
+  void websiteMode;
   return {
-    hidden: {
-      opacity: 0,
-      y: depth.sectionOffset * 0.45,
-      scale: 1,
-    },
-    show: (index = 0) => ({
+    hidden: { opacity: 1, y: 0, scale: 1 },
+    show: () => ({
       opacity: 1,
       y: 0,
       scale: 1,
-      transition: {
-        duration: duration.fast,
-        ease: ease.smooth,
-        delay: index * 0.024,
-      },
+      transition: { duration: motionEnabled ? 0.01 : 0 },
     }),
   };
 }
@@ -144,10 +128,7 @@ export function getStaggerContainerVariants(
     hidden: { opacity: 1 },
     show: {
       opacity: 1,
-      transition: {
-        staggerChildren: 0.016,
-        delayChildren: 0.01,
-      },
+      transition: { staggerChildren: 0, delayChildren: 0 },
     },
   };
 }
@@ -156,29 +137,14 @@ export function getStaggerItemVariants(
   motionEnabled: boolean,
   websiteMode: WebsiteMode = "roundish",
 ): Variants {
-  if (!motionEnabled) {
-    return {
-      hidden: { opacity: 1, y: 0, scale: 1 },
-      show: { opacity: 1, y: 0, scale: 1 },
-    };
-  }
-
-  const { duration, ease } = getMotionProfile(websiteMode);
-
+  void websiteMode;
   return {
-    hidden: {
-      opacity: 0,
-      y: 10,
-      scale: 0.992,
-    },
+    hidden: { opacity: 1, y: 0, scale: 1 },
     show: {
       opacity: 1,
       y: 0,
       scale: 1,
-      transition: {
-        duration: duration.base,
-        ease: ease.smooth,
-      },
+      transition: { duration: motionEnabled ? 0.01 : 0 },
     },
   };
 }

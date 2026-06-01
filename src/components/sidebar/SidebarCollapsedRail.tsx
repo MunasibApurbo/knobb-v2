@@ -15,6 +15,8 @@ import { usePlaylists } from "@/hooks/library/usePlaylists";
 import { useResolvedArtistImage } from "@/hooks/media/useResolvedArtistImage";
 import { APP_HOME_PATH } from "@/lib/navigation/routes";
 import { cn } from "@/lib/utils/utils";
+import { useOptionalPlayer } from "@/contexts/PlayerContext";
+import { getTrackArtworkUrl } from "@/lib/track/trackArtwork";
 
 type SidebarCollapsedRailProps = {
   expandPanel: () => void;
@@ -34,6 +36,10 @@ export function SidebarCollapsedRail({
   const { likedSongs } = useLikedSongs();
   const { playlists: userPlaylists } = usePlaylists();
   const { sidebarStyle } = useSettings();
+  const player = useOptionalPlayer();
+  const currentTrack = player?.currentTrack;
+  const artworkUrl = currentTrack ? getTrackArtworkUrl(currentTrack) : null;
+  const showArtworkShell = sidebarStyle === "artwork";
   const navigateHome = () => {
     try {
       window.localStorage.setItem("last-route", APP_HOME_PATH);
@@ -43,97 +49,106 @@ export function SidebarCollapsedRail({
     navigate(APP_HOME_PATH);
   };
   const railIconClassName = "sidebar-rail-icon h-5 w-5 shrink-0";
-  const iconRowClass = (active = false) =>
+  const getButtonClass = (active = false) =>
     cn(
-      "sidebar-rail-button flex h-16 w-full items-center justify-center bg-transparent outline-none",
-      active ? "text-[hsl(var(--player-waveform))]" : "text-white/70",
-    );
-  const iconInnerClass = (active = false) =>
-    cn(
-      "menu-sweep-hover relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-[var(--control-radius)] transition-colors",
+      "sidebar-rail-button menu-sweep-hover relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/8 transition-all duration-200 hover:border-white/14 hover:bg-white/[0.06] hover:text-white supports-[backdrop-filter]:backdrop-blur-xl focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0",
       active
-        ? "text-[hsl(var(--player-waveform))]"
-        : "group-hover:text-white group-focus-visible:text-white",
+        ? "border-[hsl(var(--player-waveform)/0.6)] bg-[hsl(var(--player-waveform)/0.12)] text-[hsl(var(--player-waveform))] hover:text-[hsl(var(--player-waveform))] hover:border-[hsl(var(--player-waveform)/0.8)]"
+        : "bg-white/[0.03] supports-[backdrop-filter]:bg-white/[0.01] text-white/70 hover:text-white"
     );
 
   return (
-    <div className={`desktop-shell-sidebar sidebar-collapsed-rail sidebar-shell sidebar-shell-${sidebarStyle} shell-black-chrome relative isolate flex h-full w-full flex-col gap-0 overflow-hidden chrome-bar transition-colors duration-1000`}>
-      <div className="flex flex-col items-center">
-        <button
-          type="button"
-          onClick={navigateHome}
-          className={cn(iconRowClass(location.pathname === APP_HOME_PATH), "group")}
-          title={t("nav.home")}
-          aria-label={t("nav.home")}
-        >
-          <div className={iconInnerClass(location.pathname === APP_HOME_PATH)}>
-            <BrandLogo
-              markClassName={cn("sidebar-rail-logo h-[22px] w-[22px]")}
-            />
+    <div className={`desktop-shell-sidebar sidebar-collapsed-rail sidebar-shell sidebar-shell-${sidebarStyle} shell-black-chrome relative isolate flex h-full w-full flex-col overflow-hidden chrome-bar transition-colors duration-1000`}>
+      <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
+        {showArtworkShell && artworkUrl ? (
+          <div className="absolute inset-0">
+            <div className="shell-artwork-wash sidebar-shell-artwork-wash">
+              <img
+                src={artworkUrl}
+                alt=""
+                loading="eager"
+                decoding="async"
+              />
+            </div>
           </div>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            onOpenSearch();
-            expandPanel();
+        ) : null}
+        <div
+          className="absolute inset-0"
+          style={{
+            background: showArtworkShell
+              ? `radial-gradient(circle at 16% 16%, hsl(var(--dynamic-accent) / 0.26), transparent 34%),
+radial-gradient(circle at 86% 92%, hsl(var(--dynamic-accent) / 0.14), transparent 42%),
+linear-gradient(180deg, hsl(0 0% 100% / 0.04), transparent 24%, hsl(0 0% 0% / 0.42) 56%, hsl(0 0% 0% / 0.9) 100%)`
+              : "linear-gradient(180deg, hsl(0 0% 0%), hsl(0 0% 0%))",
+            opacity: showArtworkShell ? 0.92 : 1,
           }}
-          className={cn(iconRowClass(location.pathname === "/search"), "group")}
-          title={t("nav.search")}
-          aria-label={t("nav.search")}
-        >
-          <div className={iconInnerClass(location.pathname === "/search")}>
-            <Search className={railIconClassName} absoluteStrokeWidth />
-          </div>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            navigate("/browse");
-            expandPanel();
-          }}
-          className={cn(iconRowClass(location.pathname === "/browse"), "group")}
-          title={t("nav.browse")}
-          aria-label={t("nav.browse")}
-        >
-          <div className={iconInnerClass(location.pathname === "/browse")}>
-            <Compass className={railIconClassName} absoluteStrokeWidth />
-          </div>
-        </button>
-        <div className="flex h-16 w-full items-center justify-center bg-transparent p-0">
-          <SidebarOverflowMenu
-            align="start"
-            buttonClassName="sidebar-rail-button menu-sweep-hover relative h-10 w-10 overflow-hidden rounded-[var(--control-radius)] bg-transparent p-0 flex items-center justify-center text-white/70 transition-colors hover:text-white focus-visible:text-white focus-visible:ring-0 focus-visible:ring-offset-0 [&_svg]:!h-5 [&_svg]:!w-5"
-          />
-        </div>
+        />
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col items-center overflow-hidden">
-        <button
-          type="button"
-          onClick={expandPanel}
-          className="sidebar-rail-button group relative flex h-16 w-full shrink-0 items-center justify-center bg-transparent text-white/70 transition-colors outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
-          title={t("sidebar.yourLibrary")}
-          aria-label={t("sidebar.yourLibrary")}
-        >
-          <div className="menu-sweep-hover relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-[var(--control-radius)] transition-colors group-hover:text-white group-focus-visible:text-white">
+      <ScrollArea className="sidebar-scroll-area w-full flex-1 relative z-10">
+        <div className="flex flex-col items-center gap-2 px-2 pt-4 pb-4">
+          <button
+            type="button"
+            onClick={navigateHome}
+            className={getButtonClass(location.pathname === APP_HOME_PATH)}
+            title={t("nav.home")}
+            aria-label={t("nav.home")}
+          >
+            <BrandLogo
+              markClassName="sidebar-rail-logo h-5 w-5"
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onOpenSearch();
+              expandPanel();
+            }}
+            className={getButtonClass(location.pathname === "/search")}
+            title={t("nav.search")}
+            aria-label={t("nav.search")}
+          >
+            <Search className={railIconClassName} absoluteStrokeWidth />
+          </button>
+          <button
+            type="button"
+            className={getButtonClass(location.pathname === "/browse")}
+            title={t("nav.browse")}
+            aria-label={t("nav.browse")}
+            onClick={() => {
+              navigate("/browse");
+              expandPanel();
+            }}
+          >
+            <Compass className={railIconClassName} absoluteStrokeWidth />
+          </button>
+          <SidebarOverflowMenu
+            align="start"
+            buttonClassName={getButtonClass(false)}
+          />
+          <button
+            type="button"
+            onClick={expandPanel}
+            className={getButtonClass(false)}
+            title={t("sidebar.yourLibrary")}
+            aria-label={t("sidebar.yourLibrary")}
+          >
             <List className={railIconClassName} absoluteStrokeWidth />
-          </div>
-        </button>
-        <ScrollArea forceVisibleScrollbar className="sidebar-scroll-area w-full flex-1">
-          <div className="flex flex-col items-center gap-2 px-2 pb-3">
-            {items.map((item, index) => (
-              <CollapsedLibraryTile
-                key={item.id}
-                item={item}
-                likedSongs={likedSongs}
-                prioritizeImageLoading={index < 6}
-                userPlaylists={userPlaylists}
-              />
-            ))}
-          </div>
-        </ScrollArea>
-      </div>
+          </button>
+
+          <div className="h-px w-8 bg-white/10 my-1 shrink-0" />
+
+          {items.map((item, index) => (
+            <CollapsedLibraryTile
+              key={item.id}
+              item={item}
+              likedSongs={likedSongs}
+              prioritizeImageLoading={index < 6}
+              userPlaylists={userPlaylists}
+            />
+          ))}
+        </div>
+      </ScrollArea>
     </div>
   );
 }
@@ -159,11 +174,12 @@ function CollapsedLibraryTile({
       type="button"
       onClick={item.onClick}
       title={item.title}
-      className={`sidebar-collapsed-tile content-visibility-tile website-card-hover group relative shrink-0 transition-all duration-200 ${isArtist ? "website-avatar h-14 w-14 rounded-full" : "h-12 w-12 rounded-[var(--control-radius)]"
-        } ${item.active
-          ? "scale-[1.02] ring-1 ring-white/20 shadow-[0_0_0_1px_rgba(255,255,255,0.08),0_12px_24px_rgba(0,0,0,0.32)]"
+      className={cn(
+        "sidebar-collapsed-tile content-visibility-tile website-card-hover group relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-all duration-200 outline-none focus-visible:ring-0 focus-visible:ring-offset-0",
+        item.active
+          ? "scale-[1.02] shadow-[0_0_0_1px_rgba(255,255,255,0.08),0_12px_24px_rgba(0,0,0,0.32)]"
           : "hover:brightness-110"
-        }`}
+      )}
     >
       {imageUrl ? (
         <img
@@ -171,22 +187,21 @@ function CollapsedLibraryTile({
           alt={item.title}
           loading={prioritizeImageLoading ? "eager" : "lazy"}
           decoding="async"
-          className={`h-full w-full object-cover ${isArtist ? "website-avatar rounded-full" : "rounded-[var(--control-radius)]"}`}
+          className="h-full w-full object-cover rounded-full"
           onError={(event) => {
             (event.target as HTMLImageElement).src = "/placeholder.svg";
           }}
         />
       ) : isLiked ? (
         <div
-          className="flex h-full w-full items-center justify-center rounded-[var(--control-radius)]"
+          className="flex h-full w-full items-center justify-center rounded-full"
           style={{ backgroundColor: "hsl(254 84% 67%)" }}
         >
           <Heart className="h-5 w-5 fill-white text-white" />
         </div>
       ) : (
         <div
-          className={`flex h-full w-full items-center justify-center bg-white/[0.08] ${isArtist ? "website-avatar rounded-full" : "rounded-[var(--control-radius)]"
-            }`}
+          className="flex h-full w-full items-center justify-center bg-white/[0.08] rounded-full"
         >
           {isAlbum ? (
             <Album className="h-5 w-5 text-white/70" />
@@ -201,8 +216,17 @@ function CollapsedLibraryTile({
       )}
 
       {!isArtist && !isLiked ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 rounded-b-[var(--control-radius)] bg-black/28" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 rounded-b-full bg-black/28" />
       ) : null}
+
+      <div
+        className={cn(
+          "absolute inset-0 rounded-full border pointer-events-none transition-colors duration-200",
+          item.active
+            ? "border-[hsl(var(--player-waveform)/0.8)]"
+            : "border-white/8 group-hover:border-white/14"
+        )}
+      />
 
       {item.active ? (
         <div className="pointer-events-none absolute inset-0 z-20">

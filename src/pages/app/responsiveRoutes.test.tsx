@@ -4,7 +4,9 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { MetadataProvider } from "@/components/metadata/MetadataProvider";
 import ArtistPage from "@/pages/catalog/ArtistPage";
+import ArtistSectionPage from "@/pages/catalog/ArtistSectionPage";
 import BrowsePage from "@/pages/discovery/BrowsePage";
+import BrowseSectionPage from "@/pages/discovery/BrowseSectionPage";
 import HomePage from "@/pages/discovery/HomePage";
 import SearchPage from "@/pages/discovery/SearchPage";
 
@@ -54,18 +56,17 @@ const responsiveMocks = vi.hoisted(() => {
     sheetId: `${String(index + 1).padStart(44, "1")}`,
   }));
 
-  const playlists = [
-    {
-      uuid: "playlist-1",
-      id: "playlist-1",
-      title: "Night Drive",
-      image: "/playlist-1.jpg",
-      squareImage: "/playlist-1.jpg",
-      coverUrl: "/playlist-1.jpg",
-      numberOfTracks: 24,
-      trackCount: 24,
-    },
-  ];
+  const playlists = Array.from({ length: 5 }, (_value, index) => ({
+    uuid: `playlist-${index + 1}`,
+    id: `playlist-${index + 1}`,
+    title: index === 0 ? "Night Drive" : `Playlist ${index + 1}`,
+    image: `/playlist-${index + 1}.jpg`,
+    squareImage: `/playlist-${index + 1}.jpg`,
+    coverUrl: `/playlist-${index + 1}.jpg`,
+    numberOfTracks: 24 + index,
+    trackCount: 24 + index,
+    source: "qobuz" as const,
+  }));
 
   return {
     touchCapable: false,
@@ -78,7 +79,7 @@ const responsiveMocks = vi.hoisted(() => {
     toggleFavorite: vi.fn(async () => true),
     toggleSavedAlbum: vi.fn(async () => true),
     toggleLike: vi.fn(async () => true),
-    searchTidalReference: vi.fn(async () => ({
+    searchReference: vi.fn(async () => ({
       tracks,
       videos: [],
       artists,
@@ -285,8 +286,8 @@ vi.mock("@/hooks/media/useResolvedArtistImage", () => ({
   useResolvedArtistImage: (_artistId?: number, imageUrl?: string) => imageUrl || "/placeholder.svg",
 }));
 
-vi.mock("@/lib/api/tidalReferenceSearch", () => ({
-  searchTidalReference: responsiveMocks.searchTidalReference,
+vi.mock("@/lib/api/qobuzReferenceSearch", () => ({
+  searchQobuzReference: responsiveMocks.searchReference,
 }));
 
 vi.mock("@/lib/api/youtubeMusicApi", () => ({
@@ -397,7 +398,7 @@ describe("responsive routes", () => {
     responsiveMocks.toggleFavorite.mockClear();
     responsiveMocks.toggleSavedAlbum.mockClear();
     responsiveMocks.toggleLike.mockClear();
-    responsiveMocks.searchTidalReference.mockClear();
+    responsiveMocks.searchReference.mockClear();
   });
 
   it("renders top-result search tracks through the shared track row and keeps the current track highlighted while playing", async () => {
@@ -412,7 +413,7 @@ describe("responsive routes", () => {
     );
 
     await waitFor(() => {
-      expect(responsiveMocks.searchTidalReference).toHaveBeenCalled();
+      expect(responsiveMocks.searchReference).toHaveBeenCalled();
     });
 
     const currentRow = await screen.findByLabelText("Drag Track 1 to a playlist");
@@ -434,7 +435,7 @@ describe("responsive routes", () => {
     );
 
     await waitFor(() => {
-      expect(responsiveMocks.searchTidalReference).toHaveBeenCalled();
+      expect(responsiveMocks.searchReference).toHaveBeenCalled();
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Songs" }));
@@ -474,6 +475,25 @@ describe("responsive routes", () => {
     expect(screen.getByRole("button", { name: "Working" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Hide Alts" })).toBeInTheDocument();
     expect(screen.getByText("ArtistGrid 1")).toBeInTheDocument();
+  });
+
+  it("opens the full browse playlist section from See More", async () => {
+    renderWithRouter(
+      <Routes>
+        <Route path="/browse" element={<BrowsePage />} />
+        <Route path="/browse/section/:sectionId" element={<BrowseSectionPage />} />
+      </Routes>,
+      ["/browse"],
+    );
+
+    const playlistSection = screen.getByRole("heading", { name: "Playlist Picks" }).closest("section");
+
+    expect(playlistSection).not.toBeNull();
+    fireEvent.click(within(playlistSection as HTMLElement).getByRole("button", { name: "See More" }));
+
+    expect(await screen.findByRole("heading", { name: "Playlist Picks", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText("See Less")).toBeInTheDocument();
+    expect(screen.getByText("Playlist 5")).toBeInTheDocument();
   });
 
   it("renders artist popular tracks through the shared draggable track row", () => {
@@ -544,6 +564,29 @@ describe("responsive routes", () => {
     expect(container.querySelector(".home-section-carousel-frame.is-touch-scroll")).not.toBeNull();
     expect(container.querySelector(".home-section-carousel-frame")?.getAttribute("data-touch-scroll")).toBe("true");
     expect(screen.getByLabelText(/Next Albums/i)).toBeInTheDocument();
+  });
+
+  it("navigates to the section page from the See More action", async () => {
+    renderWithRouter(
+      <Routes>
+        <Route path="/artist/:id" element={<ArtistPage />} />
+        <Route path="/artist/:id/section/:section" element={<ArtistSectionPage />} />
+      </Routes>,
+      ["/artist/7?name=Artist%201"],
+    );
+
+    const albumsSection = screen.getByRole("heading", { name: "Albums" }).closest("section");
+
+    expect(albumsSection).not.toBeNull();
+    const seeMoreButton = within(albumsSection as HTMLElement).getByRole("button", { name: "See More" });
+    expect(seeMoreButton).toBeInTheDocument();
+    expect(within(albumsSection as HTMLElement).getByLabelText(/Next Albums/i)).toBeInTheDocument();
+
+    fireEvent.click(seeMoreButton);
+
+    expect(await screen.findByRole("heading", { name: "Albums", level: 1 })).toBeInTheDocument();
+    expect(screen.getByText("See Less")).toBeInTheDocument();
+    expect(screen.getByText("Album 5")).toBeInTheDocument();
   });
 
   it("keeps artist shelves on the regular desktop carousel path for iPads", () => {

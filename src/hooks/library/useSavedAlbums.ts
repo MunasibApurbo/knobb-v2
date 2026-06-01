@@ -175,7 +175,10 @@ function useSavedAlbumsState() {
   }, [refresh, userId]);
 
   const isSaved = useCallback(
-    (albumId: number | string) => typeof albumId === "number" && savedAlbums.some((album) => album.album_id === albumId),
+    (albumId: number | string) => {
+      const numId = typeof albumId === "number" ? albumId : Number(String(albumId).replace(/^(qobuz-|tidal-)/, ""));
+      return Number.isFinite(numId) && !Number.isNaN(numId) && savedAlbums.some((album) => album.album_id === numId);
+    },
     [savedAlbums]
   );
 
@@ -192,17 +195,18 @@ function useSavedAlbumsState() {
         return false;
       }
 
-      if (typeof albumId !== "number") {
+      const numId = typeof albumId === "number" ? albumId : Number(String(albumId).replace(/^(qobuz-|tidal-)/, ""));
+      if (!Number.isFinite(numId) || Number.isNaN(numId)) {
         toast.error("Saving albums is currently available for Qobuz catalog albums only");
         return false;
       }
 
       const existing = savedAlbumsRef.current.find(
-        (album) => album.album_id === albumId
+        (album) => album.album_id === numId
       );
       const nextAlbum: SavedAlbum = {
-        id: existing?.id || `local-${albumId}`,
-        album_id: albumId,
+        id: existing?.id || `local-${numId}`,
+        album_id: numId,
         album_title: albumTitle,
         album_artist: albumArtist,
         album_cover_url: albumCoverUrl || existing?.album_cover_url || null,
@@ -213,7 +217,7 @@ function useSavedAlbumsState() {
       const previousAlbums = savedAlbumsRef.current;
       const nextSavedAlbums = [
         nextAlbum,
-        ...previousAlbums.filter((album) => album.album_id !== albumId),
+        ...previousAlbums.filter((album) => album.album_id !== numId),
       ];
 
       const normalized = sortByCreatedAtDesc(nextSavedAlbums);
@@ -225,7 +229,7 @@ function useSavedAlbumsState() {
         const { error } = await supabase.from("saved_albums").upsert(
           {
             user_id: user.id,
-            album_id: albumId,
+            album_id: numId,
             album_title: albumTitle,
             album_artist: albumArtist,
             album_cover_url: albumCoverUrl || null,
@@ -251,10 +255,12 @@ function useSavedAlbumsState() {
   const removeSavedAlbum = useCallback(
     async (albumId: number | string) => {
       if (!user) return false;
-      if (typeof albumId !== "number") return false;
+
+      const numId = typeof albumId === "number" ? albumId : Number(String(albumId).replace(/^(qobuz-|tidal-)/, ""));
+      if (!Number.isFinite(numId) || Number.isNaN(numId)) return false;
 
       const nextSavedAlbums = savedAlbumsRef.current.filter(
-        (album) => album.album_id !== albumId
+        (album) => album.album_id !== numId
       );
 
       const previousAlbums = savedAlbumsRef.current;
@@ -267,7 +273,7 @@ function useSavedAlbumsState() {
           .from("saved_albums")
           .delete()
           .eq("user_id", user.id)
-          .eq("album_id", albumId);
+          .eq("album_id", numId);
 
         if (error) throw error;
       } catch (error) {

@@ -1,10 +1,13 @@
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLikedSongs } from "@/contexts/LikedSongsContext";
 import { useFavoriteArtists } from "@/contexts/FavoriteArtistsContext";
 import { usePlayHistory } from "@/hooks/library/usePlayHistory";
 import { useHomeFeeds } from "@/hooks/data/useHomeFeeds";
+import { preloadAlbum } from "@/lib/track/trackContextPreload";
+import { preloadArtistData } from "@/hooks/data/useArtistPageData";
+import { buildAlbumPath } from "@/lib/ui/mediaNavigation";
 import { useSavedAlbums } from "@/hooks/library/useSavedAlbums";
 import { ChevronLeft, ChevronRight, AlertCircle, RefreshCw } from "@/lib/icons/lucide-wrapper";
 import { PageTransition } from "@/components/layout/PageTransition";
@@ -41,13 +44,13 @@ function HomeSectionBlock({
   );
 }
 
-/* ── Section header with optional "See all" and reload button ── */
+/* ── Section header with optional "See More" and reload button ── */
 function SectionHeader({
   title,
   onViewAll,
   onReload,
   loading,
-  viewAllLabel = "View all",
+  viewAllLabel = "See More",
   onPageBack,
   onPageForward,
   canPageBack,
@@ -162,6 +165,42 @@ const HomePage = () => {
     userId: user?.id,
   });
 
+  useEffect(() => {
+    if (!loaded) return;
+
+    const timer = setTimeout(() => {
+      // 1. Preload top recommended albums (first 3)
+      recommendedAlbums.slice(0, 3).forEach((album) => {
+        const path = buildAlbumPath({
+          albumId: album.id,
+          title: album.title,
+          artistName: album.artist,
+          source: album.source === "youtube-music" ? "youtube-music" : "qobuz",
+        });
+        preloadAlbum(album, path);
+      });
+
+      // 2. Preload top new releases (first 3)
+      newReleases.slice(0, 3).forEach((album) => {
+        const path = buildAlbumPath({
+          albumId: album.id,
+          title: album.title,
+          artistName: album.artist,
+          source: album.source === "youtube-music" ? "youtube-music" : "qobuz",
+        });
+        preloadAlbum(album, path);
+      });
+
+      // 3. Preload top recommended artists (first 3)
+      recommendedArtists.slice(0, 3).forEach((artist) => {
+        const normalizedArtistId = artist.source === "youtube-music" ? `ytm-${artist.id}` : artist.source === "qobuz" ? `qobuz-${artist.id}` : artist.id;
+        preloadArtistData(artist.name, String(normalizedArtistId));
+      });
+    }, 1500);
+
+    return () => clearTimeout(timer);
+  }, [loaded, recommendedAlbums, newReleases, recommendedArtists]);
+
   const openSectionPage = (section: HomeSectionKey) => navigate(`/home-section/${section}`);
   const denseHomeShelf = homeRowCardCount >= 6;
   const favoriteArtistShelf = useMemo(
@@ -182,8 +221,8 @@ const HomePage = () => {
   const handleSectionReload = (section: HomeSectionKey) => {
     void reloadSection(section);
   };
-  const showRecommendedAlbums = recommendedAlbumsPersonalized && recommendedAlbums.length > 0;
-  const showRecommendedArtists = recommendedArtistsPersonalized && recommendedArtists.length > 0;
+  const showRecommendedAlbums = recommendedAlbums.length > 0;
+  const showRecommendedArtists = recommendedArtists.length > 0;
 
   /** Keep replacements in sync so feed rows never sit empty while old content exits. */
   const wrapTrack = (track: ReactNode, contentKey: string) => {
@@ -235,66 +274,60 @@ const HomePage = () => {
             className="home-hero-ambient pointer-events-none absolute inset-0"
             style={{ opacity: 0.88, transform: "scale(1)" }}
           />
-          <div className="relative flex flex-col gap-5 2xl:flex-row 2xl:items-end 2xl:justify-between">
-            <div className="max-w-2xl min-w-0">
+          <div className="relative w-full flex flex-col gap-6">
+            <div className="w-full">
               <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
                 {user ? "For You" : "Guest Mode"}
               </p>
-              <h1 className="mt-3 max-w-none text-[clamp(1.9rem,6vw,3.25rem)] font-black leading-[0.94] tracking-[-0.05em] text-white sm:max-w-[13ch] md:max-w-none md:text-[clamp(2.4rem,4vw,4rem)] md:leading-[0.95] 2xl:text-[clamp(2.65rem,3.7vw,4.15rem)]">
+              <h1 className="mt-3 text-[clamp(1.9rem,6vw,3.25rem)] font-black leading-[0.94] tracking-[-0.05em] text-white md:text-[clamp(2.4rem,4vw,4rem)] md:leading-[0.95] 2xl:text-[clamp(2.65rem,3.7vw,4.15rem)]">
                 {user
                   ? "Fresh picks, recent plays, and artists worth revisiting."
                   : "Browse the catalog now. Sign in when you want Knobb to remember it."}
               </h1>
-              <p className="mt-4 max-w-xl text-sm leading-6 text-white/66 sm:text-[15px]">
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-6 items-end w-full">
+              <p className="text-sm leading-6 text-white/66 sm:text-[15px] max-w-2xl">
                 {user
                   ? "Knobb keeps the home feed close to your listening habits, then opens outward into new releases and deeper cuts."
                   : "You can explore releases, search artists, and play tracks without an account. Sign in when you want liked songs, playlists, library edits, and listening history to sync across sessions."}
               </p>
-            </div>
-            <div className="grid w-full gap-3 sm:grid-cols-2 2xl:min-w-[22rem] 2xl:w-auto">
-              {user ? (
-                <>
-                  <div className="w-full">
+              <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto shrink-0">
+                {user ? (
+                  <>
                     <Button
                       variant="outline"
-                      className={HOME_HERO_CTA_CLASS}
-                      onClick={() => navigate("/browse")}
-                    >
-                      Browse new releases
-                    </Button>
-                  </div>
-                  <div className="w-full">
-                    <Button
-                      variant="outline"
-                      className={HOME_HERO_CTA_CLASS}
+                      className={cn(HOME_HERO_CTA_CLASS, "sm:w-auto min-w-[14rem]")}
                       onClick={() => navigate("/history")}
                     >
                       Open history
                     </Button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="w-full">
                     <Button
                       variant="outline"
-                      className={HOME_HERO_CTA_CLASS}
+                      className={cn(HOME_HERO_CTA_CLASS, "sm:w-auto min-w-[14rem]")}
+                      onClick={() => navigate("/browse")}
+                    >
+                      Browse new releases
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      variant="outline"
+                      className={cn(HOME_HERO_CTA_CLASS, "sm:w-auto min-w-[14rem]")}
                       onClick={() => navigate("/search")}
                     >
                       Search the catalog
                     </Button>
-                  </div>
-                  <div className="w-full">
                     <Button
                       variant="outline"
-                      className={HOME_HERO_CTA_CLASS}
+                      className={cn(HOME_HERO_CTA_CLASS, "sm:w-auto min-w-[16rem]")}
                       onClick={() => navigate("/auth", { state: { from: APP_HOME_PATH } })}
                     >
                       Sign in to unlock library
                     </Button>
-                  </div>
-                </>
-              )}
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </section>
@@ -308,7 +341,7 @@ const HomePage = () => {
               <SectionHeader
                 title="Your Favorite Artists"
                 onViewAll={() => navigate("/favorite-artists")}
-                viewAllLabel="Open list"
+                viewAllLabel="See More"
                 showPager={carousel.shouldShowPager("favoriteartists", favoriteArtistShelf.length)}
                 onPageBack={() => carousel.moveSectionPage("favoriteartists", favoriteArtistShelf.length, -1)}
                 onPageForward={() => carousel.moveSectionPage("favoriteartists", favoriteArtistShelf.length, 1)}
@@ -352,7 +385,7 @@ const HomePage = () => {
                 onViewAll={carousel.canViewAll(recommendedTracks.length) ? () => openSectionPage("recommended") : undefined}
                 onReload={() => handleSectionReload("recommended")}
                 loading={reloadingSection === "recommended"}
-                viewAllLabel="View all"
+                viewAllLabel="See More"
                 showPager={carousel.shouldShowPager("recommended", recommendedTracks.length)}
                 onPageBack={() => carousel.moveSectionPage("recommended", recommendedTracks.length, -1)}
                 onPageForward={() => carousel.moveSectionPage("recommended", recommendedTracks.length, 1)}
@@ -401,7 +434,7 @@ const HomePage = () => {
                 onViewAll={carousel.canViewAll(newReleases.length) ? () => openSectionPage("newreleases") : undefined}
                 onReload={() => handleSectionReload("newreleases")}
                 loading={reloadingSection === "newreleases"}
-                viewAllLabel="View all"
+                viewAllLabel="See More"
                 showPager={carousel.shouldShowPager("newreleases", newReleases.length)}
                 onPageBack={() => carousel.moveSectionPage("newreleases", newReleases.length, -1)}
                 onPageForward={() => carousel.moveSectionPage("newreleases", newReleases.length, 1)}
@@ -452,9 +485,7 @@ const HomePage = () => {
               <SectionHeader
                 title={HOME_SECTION_CONFIG.recent.title}
                 onViewAll={carousel.canViewAll(recentTracks.length) ? () => openSectionPage("recent") : undefined}
-                onReload={() => handleSectionReload("recent")}
-                loading={reloadingSection === "recent"}
-                viewAllLabel="View all"
+                viewAllLabel="See More"
                 showPager={carousel.shouldShowPager("recent", recentTracks.length)}
                 onPageBack={() => carousel.moveSectionPage("recent", recentTracks.length, -1)}
                 onPageForward={() => carousel.moveSectionPage("recent", recentTracks.length, 1)}
@@ -503,7 +534,7 @@ const HomePage = () => {
                 onViewAll={carousel.canViewAll(recommendedAlbums.length) ? () => openSectionPage("recalbums") : undefined}
                 onReload={() => handleSectionReload("recalbums")}
                 loading={reloadingSection === "recalbums"}
-                viewAllLabel="View all"
+                viewAllLabel="See More"
                 showPager={carousel.shouldShowPager("recalbums", recommendedAlbums.length)}
                 onPageBack={() => carousel.moveSectionPage("recalbums", recommendedAlbums.length, -1)}
                 onPageForward={() => carousel.moveSectionPage("recalbums", recommendedAlbums.length, 1)}
@@ -556,7 +587,7 @@ const HomePage = () => {
                 onViewAll={carousel.canViewAll(recommendedArtists.length) ? () => openSectionPage("recartists") : undefined}
                 onReload={() => handleSectionReload("recartists")}
                 loading={reloadingSection === "recartists"}
-                viewAllLabel="View all"
+                viewAllLabel="See More"
                 showPager={carousel.shouldShowPager("recartists", recommendedArtists.length)}
                 onPageBack={() => carousel.moveSectionPage("recartists", recommendedArtists.length, -1)}
                 onPageForward={() => carousel.moveSectionPage("recartists", recommendedArtists.length, 1)}

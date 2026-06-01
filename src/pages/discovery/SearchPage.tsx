@@ -21,7 +21,7 @@ import { isSameTrack } from "@/lib/track/trackIdentity";
 import { toast } from "sonner";
 import { DESTRUCTIVE_ICON_BUTTON_CLASS } from "@/components/ui/surfaceStyles";
 import type { SearchAlbumResult, SearchArtistResult, SearchPlaylistResult } from "@/contexts/SearchContext";
-import { buildAlbumPath, buildArtistPath } from "@/lib/ui/mediaNavigation";
+import { buildAlbumPath, buildArtistPath, buildPlaylistPath } from "@/lib/ui/mediaNavigation";
 import { DEFAULT_LIBRARY_SOURCE, isLibrarySource, type LibrarySource } from "@/lib/utils/librarySources";
 import { cn } from "@/lib/utils/utils";
 
@@ -79,7 +79,7 @@ function shouldAutoFocusSearchInput() {
 
 function createInitialSearchStateBySource(): SearchStateBySource {
   return {
-    tidal: {
+    qobuz: {
       error: null,
       query: "",
       results: EMPTY_RESULTS,
@@ -107,7 +107,7 @@ function normalizeSearchResults(next: Pick<SearchResultsState, "tracks" | "video
 }
 
 function getAlternateLibrarySource(source: LibrarySource): LibrarySource {
-  return source === "tidal" ? "youtube-music" : "tidal";
+  return source === "youtube-music" ? "qobuz" : "youtube-music";
 }
 
 function hasReadyResultsForQuery(state: SearchSourceState | null | undefined, query: string) {
@@ -118,7 +118,6 @@ const TABS: Array<{ key: TabKey; label: string }> = [
   { key: "top", label: "Top Results" },
   { key: "profiles", label: "Profiles" },
   { key: "tracks", label: "Songs" },
-  { key: "videos", label: "Videos" },
   { key: "albums", label: "Albums" },
   { key: "playlists", label: "Playlists" },
 ];
@@ -129,12 +128,12 @@ const SEARCH_ONLY_TABS: Array<{ key: TabKey; label: string }> = [
 ];
 
 const SEARCH_SOURCES: Array<{ value: LibrarySource; label: string }> = [
-  { value: "tidal", label: "TIDAL" },
+  { value: "qobuz", label: "Qobuz" },
   { value: "youtube-music", label: "YT Music" },
 ];
 
 const DEFAULT_TAB_BY_SOURCE: Record<LibrarySource, TabKey> = {
-  tidal: "top",
+  qobuz: "top",
   "youtube-music": "tracks",
 };
 
@@ -213,7 +212,7 @@ const SearchRow = memo(forwardRef<HTMLDivElement, SearchRowProps>(function Searc
       <button
         type="button"
         aria-label={accessibleLabel}
-        className="absolute inset-0 z-0 rounded-none focus-visible:outline-none"
+        className="absolute inset-0 z-20 rounded-none focus-visible:outline-none"
         onClick={onSelect}
         onMouseEnter={() => onRowMouseEnter?.()}
         onFocus={() => onRowFocus?.()}
@@ -335,6 +334,7 @@ export default function SearchPage() {
     ),
     [hasRenderableResultsForCurrentQuery, renderSourceState.results, youtubeMusicSearchOnlyMode],
   );
+  const visibleMusicVideos = youtubeMusicSearchOnlyMode ? visibleResults.videos : EMPTY_RESULTS.videos;
   const showYoutubeMusicWarning = renderSource === "youtube-music";
   const getCachedSearchResults = useCallback((searchQuery: string, source: LibrarySource) => {
     const cacheKey = `${source}:${searchQuery.toLowerCase()}`;
@@ -373,7 +373,7 @@ export default function SearchPage() {
     const request = (async () => {
       const next = source === "youtube-music"
         ? await import("@/lib/api/youtubeMusicApi").then((module) => module.searchYoutubeMusicReference(normalizedQuery))
-        : await import("@/lib/api/tidalReferenceSearch").then((module) => module.searchTidalReference(normalizedQuery));
+        : await import("@/lib/api/qobuzReferenceSearch").then((module) => module.searchQobuzReference(normalizedQuery));
       const normalizedResults = normalizeSearchResults(next);
       searchCacheRef.current.set(cacheKey, {
         expiresAt: Date.now() + SEARCH_RESULTS_TTL_MS,
@@ -663,7 +663,7 @@ export default function SearchPage() {
 
     const warmupCandidates = [
       ...visibleResults.tracks.slice(0, 4),
-      ...visibleResults.videos.slice(0, 2),
+      ...visibleMusicVideos.slice(0, 2),
     ];
 
     if (warmupCandidates.length === 0) {
@@ -684,33 +684,46 @@ export default function SearchPage() {
     hasRenderableResultsForCurrentQuery,
     renderSource,
     visibleResults.tracks,
-    visibleResults.videos,
+    visibleMusicVideos,
     warmTrackPlayback,
   ]);
 
   const getArtistSource = (artist: SearchArtistResult) => artist.source || renderSource;
   const getAlbumSource = (album: SearchAlbumResult) => album.source || renderSource;
   const getPlaylistSource = (playlist: SearchPlaylistResult) => playlist.source || renderSource;
-  const getArtistPath = (artist: SearchArtistResult) =>
-    getArtistSource(artist) === "youtube-music"
+  const getArtistPath = (artist: SearchArtistResult) => {
+    const source = getArtistSource(artist);
+    return source === "youtube-music"
       ? `/search?q=${encodeURIComponent(artist.name)}`
-      : buildArtistPath(artist.id, artist.name, "tidal");
+      : buildArtistPath(artist.id, artist.name, source);
+  };
   const getPlaylistPath = (playlist: SearchPlaylistResult) => {
     const source = getPlaylistSource(playlist);
     const playlistId = String(playlist.id);
     return source === "youtube-music"
       ? `/search?q=${encodeURIComponent(playlist.title)}`
-      : `/playlist/${playlistId}`;
+      : buildPlaylistPath({ kind: source === "qobuz" ? "qobuz" : "tidal", playlistId }) || `/playlist/${playlistId}`;
+  };
+  const openPlaylist = (playlist: SearchPlaylistResult) => {
+    navigate(getPlaylistPath(playlist), {
+      state: {
+        playlistInfo: {
+          title: playlist.title,
+          description: playlist.description,
+          coverUrl: playlist.coverUrl,
+        },
+      },
+    });
   };
 
   const hasAnyResults = useMemo(
     () =>
       visibleResults.tracks.length > 0 ||
-      visibleResults.videos.length > 0 ||
+      visibleMusicVideos.length > 0 ||
       visibleResults.artists.length > 0 ||
       visibleResults.albums.length > 0 ||
       visibleResults.playlists.length > 0,
-    [visibleResults],
+    [visibleMusicVideos.length, visibleResults],
   );
 
   const submitSearch = (event: FormEvent<HTMLFormElement>) => {
@@ -728,27 +741,26 @@ export default function SearchPage() {
       navigate(`/search?q=${encodeURIComponent(`${album.artist} ${album.title}`.trim())}`);
       return;
     }
+    const source = getAlbumSource(album);
     const path = buildAlbumPath({
       albumId: album.id,
       title: album.title,
       artistName: album.artist,
-      source: "tidal",
+      source: "qobuz",
     });
     navigate(path, {
       state: {
         albumInfo: {
           title: album.title,
           artist: album.artist,
-          coverUrl: album.imageUrl,
+          coverUrl: album.coverUrl,
         },
       },
     });
   };
 
   const prefetchArtist = (artistId: number | string, source = renderSource) => {
-    if (source === "tidal" && typeof artistId === "number") {
-      void warmArtistPageData(artistId);
-    }
+    // No-op for Qobuz/YT Music
   };
 
   const prefetchTrackPlayback = (track: Track) => {
@@ -849,15 +861,6 @@ export default function SearchPage() {
       {!youtubeMusicSearchOnlyMode && visibleResults.tracks
         .slice(0, 10)
         .map((track, i) => renderTrackResultRow(track, (visibleResults.artists[0] ? 1 : 0) + i, visibleResults.tracks))}
-      {!youtubeMusicSearchOnlyMode && visibleResults.videos
-        .slice(0, 4)
-        .map((track, i) =>
-          renderTrackResultRow(
-            track,
-            (visibleResults.artists[0] ? 1 : 0) + Math.min(10, visibleResults.tracks.length) + i,
-            visibleResults.videos,
-          ),
-        )}
       {!youtubeMusicSearchOnlyMode && visibleResults.albums.slice(0, 6).map((album, i) => (
         <AlbumContextMenu
           key={`top-album-${album.id}`}
@@ -870,7 +873,6 @@ export default function SearchPage() {
             index={
               (visibleResults.artists[0] ? 1 : 0) +
               Math.min(10, visibleResults.tracks.length) +
-              Math.min(4, visibleResults.videos.length) +
               i
             }
             accessibleLabel={`Open album ${album.title} by ${album.artist}`}
@@ -894,7 +896,6 @@ export default function SearchPage() {
             index={
               (visibleResults.artists[0] ? 1 : 0) +
               Math.min(10, visibleResults.tracks.length) +
-              Math.min(4, visibleResults.videos.length) +
               Math.min(6, visibleResults.albums.length) +
               i
             }
@@ -903,7 +904,7 @@ export default function SearchPage() {
             title={playlist.title}
             subtitle={`Playlist · ${playlist.trackCount} songs`}
             middleLabel="Playlist"
-            onSelect={() => navigate(getPlaylistPath(playlist))}
+            onSelect={() => openPlaylist(playlist)}
           />
         </PlaylistContextMenu>
       ))}
@@ -919,7 +920,7 @@ export default function SearchPage() {
     }
     if (youtubeMusicSearchOnlyMode && activeTab === "videos") {
       return (
-        <div>{visibleResults.videos.map((track, i) => renderTrackResultRow(track, i, visibleResults.videos))}</div>
+        <div>{visibleMusicVideos.map((track, i) => renderTrackResultRow(track, i, visibleMusicVideos))}</div>
       );
     }
     if (youtubeMusicSearchOnlyMode) return null;
@@ -957,11 +958,6 @@ export default function SearchPage() {
     if (activeTab === "tracks") {
       return (
         <div>{visibleResults.tracks.map((track, i) => renderTrackResultRow(track, i, visibleResults.tracks))}</div>
-      );
-    }
-    if (activeTab === "videos") {
-      return (
-        <div>{visibleResults.videos.map((track, i) => renderTrackResultRow(track, i, visibleResults.videos))}</div>
       );
     }
     if (activeTab === "albums") {
@@ -1007,7 +1003,7 @@ export default function SearchPage() {
                 title={playlist.title}
                 subtitle={`Playlist · ${playlist.trackCount} songs`}
                 middleLabel={`${playlist.trackCount} songs`}
-                onSelect={() => navigate(getPlaylistPath(playlist))}
+                onSelect={() => openPlaylist(playlist)}
               />
             </PlaylistContextMenu>
           ))}
@@ -1035,7 +1031,7 @@ export default function SearchPage() {
               placeholder={
                 youtubeMusicSearchOnlyMode
                   ? "Search songs and music videos..."
-                  : "Search artists, tracks, videos, albums, playlists"
+                  : "Search artists, tracks, albums, playlists"
               }
               className="h-12 min-w-0 border-0 bg-transparent px-0 text-base font-semibold focus-visible:ring-0 focus-visible:ring-offset-0 sm:text-lg md:text-xl placeholder:text-muted-foreground/85"
             />

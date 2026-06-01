@@ -23,6 +23,37 @@ describe("track playback helpers", () => {
   it("flags only unavailable tracks", () => {
     expect(getTrackPlaybackIssue({ ...baseTrack, isUnavailable: true })).toBe("unavailable");
     expect(getTrackPlaybackIssue({ ...baseTrack, isVideo: true })).toBeNull();
+    expect(getTrackPlaybackIssue({
+      ...baseTrack,
+      id: "ytm-123",
+      source: "youtube-music",
+      sourceId: "123",
+      isUnavailable: true,
+    })).toBe("unavailable");
+  });
+
+  it("allows resolvable TIDAL tracks to attempt fallback playback even when catalog flags say unavailable", () => {
+    expect(getTrackPlaybackIssue({
+      ...baseTrack,
+      id: "tidal-123",
+      source: "tidal",
+      tidalId: 123,
+      isUnavailable: true,
+    })).toBeNull();
+
+    expect(getTrackPlaybackIssue({
+      ...baseTrack,
+      id: "history-heart-attack",
+      source: "tidal",
+      sourceId: "123",
+      isUnavailable: true,
+    })).toBeNull();
+
+    expect(getTrackPlaybackIssue({
+      ...baseTrack,
+      id: "123",
+      isUnavailable: true,
+    })).toBeNull();
   });
 
   it("filters only unavailable tracks from queues and recommendations", () => {
@@ -30,11 +61,13 @@ describe("track playback helpers", () => {
       baseTrack,
       { ...baseTrack, id: "track-2", isUnavailable: true },
       { ...baseTrack, id: "track-3", isVideo: true },
+      { ...baseTrack, id: "tidal-123", source: "tidal" as const, tidalId: 123, isUnavailable: true },
     ];
 
     expect(filterPlayableTracks(tracks)).toEqual([
       baseTrack,
       { ...baseTrack, id: "track-3", isVideo: true },
+      { ...baseTrack, id: "tidal-123", source: "tidal", tidalId: 123, isUnavailable: true },
     ]);
   });
 });

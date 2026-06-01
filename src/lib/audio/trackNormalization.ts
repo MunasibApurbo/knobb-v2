@@ -41,7 +41,7 @@ function parseTrackKey(trackKey?: string | null): { source?: TrackSource; source
   const sourceId = normalizedTrackKey.slice(separatorIndex + 1).trim();
   if (!sourceId) return {};
 
-  if (sourceToken === "tidal" || sourceToken === "youtube-music" || sourceToken === "local") {
+  if (sourceToken === "tidal" || sourceToken === "qobuz" || sourceToken === "youtube-music" || sourceToken === "local") {
     return {
       source: sourceToken,
       sourceId,
@@ -57,7 +57,7 @@ function inferTrackSource(
   trackKey?: string | null,
 ): TrackSource | undefined {
   if (rawTrack.isLocal === true) return "local";
-  if (rawTrack.source === "tidal" || rawTrack.source === "youtube-music" || rawTrack.source === "local") {
+  if (rawTrack.source === "tidal" || rawTrack.source === "qobuz" || rawTrack.source === "youtube-music" || rawTrack.source === "local") {
     return rawTrack.source;
   }
 
@@ -66,6 +66,7 @@ function inferTrackSource(
 
   if (typeof rawTrack.tidalId === "number" && Number.isFinite(rawTrack.tidalId)) return "tidal";
   if (trackId?.startsWith("ytm-")) return "youtube-music";
+  if (trackId?.startsWith("qobuz-")) return "qobuz";
   if (trackId?.startsWith("tidal-")) return "tidal";
 
   return undefined;
@@ -90,6 +91,11 @@ function inferTrackSourceId(
   }
 
   if (source === "tidal" && trackId?.startsWith("tidal-")) {
+    const rawSourceId = trackId.slice(6).trim();
+    return rawSourceId || null;
+  }
+
+  if (source === "qobuz" && trackId?.startsWith("qobuz-")) {
     const rawSourceId = trackId.slice(6).trim();
     return rawSourceId || null;
   }
@@ -128,6 +134,7 @@ function buildTrackId(
   if (explicitId) return explicitId;
 
   if (source === "youtube-music" && sourceId) return `ytm-${sourceId}`;
+  if (source === "qobuz" && sourceId) return `qobuz-${sourceId}`;
   if (source === "tidal" && sourceId) return `tidal-${sourceId}`;
   if (source === "local" && sourceId) return sourceId;
 

@@ -9,8 +9,8 @@ This file is an app-focused reference for the Qobuz catalog and playback data th
 ## Status
 
 - `Official public docs`: not available in the same style as TIDAL.
-- `Current app support`: search, album detail, artist discovery, related discovery, recommendations, genre discovery, and Qobuz-backed playback.
-- `Current backend gap`: no confirmed first-class Qobuz playlist endpoint is wired into this project yet.
+- `Current app support`: search, album detail, artist discovery, public playlist discovery from search, related discovery, recommendations, genre discovery, and Qobuz-backed playback.
+- `Current backend gap`: no confirmed first-class Qobuz playlist track endpoint is wired into this project yet.
 
 ## Current Qobuz Surface In This App
 
@@ -21,6 +21,8 @@ These are the Qobuz-facing catalog entry points currently used by KNOBB:
 - Album detail:
   - `GET /api/get-album?album_id=<id>`
   - `GET /api/get-album?id=<id>`
+- Artist detail:
+  - `GET /api/get-artist?artist_id=<id>`
 
 These requests are wrapped in:
 
@@ -48,6 +50,9 @@ GET /api/get-music?q=meghdol&offset=0
       "items": []
     },
     "tracks": {
+      "items": []
+    },
+    "playlists": {
       "items": []
     }
   }
@@ -115,6 +120,33 @@ Note:
   }
 }
 ```
+
+### Playlist item fields seen in payloads
+
+```json
+{
+  "id": 32169186,
+  "name": "Qobuz Top 20 - Metal",
+  "description": "A curated Qobuz playlist description",
+  "tracks_count": 20,
+  "duration": 6504,
+  "owner": {
+    "id": 1752418,
+    "name": "Qobuz BR e PT"
+  },
+  "images300": [
+    "https://static.qobuz.com/images/covers/..._300.jpg"
+  ],
+  "image_rectangle": [
+    "https://static.qobuz.com/images/playlists/..._rectangle.jpg"
+  ]
+}
+```
+
+Note:
+
+- Search currently provides public playlist metadata.
+- The current Qobuz providers tested by this app return 404 for guessed playlist-detail and playlist-track paths, so KNOBB opens Qobuz playlists with metadata only until a stable playlist-items endpoint is available.
 
 ## Album Detail
 
@@ -189,6 +221,7 @@ When Qobuz does not provide a clean release type:
 - `searchQobuzTracks(query, limit)`
 - `searchQobuzArtists(query, limit)`
 - `searchQobuzAlbums(query, limit)`
+- `searchQobuzPlaylists(query, limit)`
 
 ### Detail lookup
 

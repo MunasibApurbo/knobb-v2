@@ -1,6 +1,6 @@
 export interface TidalTrack {
   id: number;
-  source?: "tidal" | "hifi" | "youtube-music";
+  source?: "tidal" | "hifi" | "qobuz" | "youtube-music";
   sourceId?: string;
   title: string;
   duration: number;
@@ -15,6 +15,7 @@ export interface TidalTrack {
     releaseDate?: string;
     numberOfTracks?: number;
     type?: string;
+    sourceId?: string;
   };
   version: string | null;
   popularity: number;
@@ -27,6 +28,7 @@ export interface TidalTrack {
   type?: string;
   isUnavailable?: boolean;
   isVideo?: boolean;
+  sourceId?: string;
 }
 
 export interface TidalArtist {
@@ -49,6 +51,7 @@ export interface TidalAlbum {
   releaseDate?: string;
   numberOfTracks?: number;
   type?: string;
+  sourceId?: string;
   artist?: { id: number; name: string };
   artists?: { id: number; name: string }[];
 }

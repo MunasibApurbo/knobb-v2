@@ -178,7 +178,11 @@ export function WaveformVisualizer({
       ctx.fillStyle = played
         ? `hsl(${accentHsl})`
         : `hsl(${accentHsl} / 0.18)`;
-      ctx.fillRect(x, y, barWidth, barH);
+      
+      const radius = Math.min(barWidth / 2, barH / 2);
+      ctx.beginPath();
+      ctx.roundRect(x, y, barWidth, barH, radius);
+      ctx.fill();
     }
 
     if (progress > 0 && progress < 1) {

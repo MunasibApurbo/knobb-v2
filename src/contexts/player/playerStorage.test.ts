@@ -4,6 +4,9 @@ import { normalizeTrackIdentity } from "@/lib/track/trackIdentity";
 const PLAYER_STATE_KEY = "player-state-v1";
 const AUDIO_QUALITY_KEY = "audio-quality";
 const AUTOPLAY_ENABLED_KEY = "player-autoplay-enabled";
+const CROSSFADE_DURATION_KEY = "crossfade-duration";
+const PLAYBACK_SPEED_KEY = "playback-speed";
+const PREAMP_DB_KEY = "audio-preamp-db";
 
 const storedTrack = {
   id: "track-1",
@@ -85,6 +88,18 @@ describe("createInitialPlayerState", () => {
     const state = createInitialPlayerState();
 
     expect(state.autoplayEnabled).toBe(false);
+  });
+
+  it("clamps stored audio playback settings to playable ranges", () => {
+    window.localStorage.setItem(CROSSFADE_DURATION_KEY, "99");
+    window.localStorage.setItem(PLAYBACK_SPEED_KEY, "0.1");
+    window.localStorage.setItem(PREAMP_DB_KEY, "-99");
+
+    const state = createInitialPlayerState();
+
+    expect(state.crossfadeDuration).toBe(20);
+    expect(state.playbackSpeed).toBe(0.8);
+    expect(state.preampDb).toBe(-20);
   });
 
 });

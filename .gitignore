@@ -47,6 +47,7 @@ _changes.patch
 *.apkm
 
 # Debug & test scratch files
+scratch/
 test-output*.txt
 lint-results.json
 out.txt

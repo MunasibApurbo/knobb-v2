@@ -213,7 +213,10 @@ export default function ArtistGridTrackerPage() {
 
   const trackCount = useMemo(() => (data ? getArtistGridTrackCount(data.eras) : 0), [data]);
   const currentTab = data?.current_tab || requestedTab || "";
-  const artworkUrl = Object.values(data?.eras || {}).find((era) => era.image)?.image || "/placeholder.svg";
+  const rawArtworkUrl = Object.values(data?.eras || {}).find((era) => era.image)?.image || "/placeholder.svg";
+  const artworkUrl = rawArtworkUrl !== "/placeholder.svg" && rawArtworkUrl.startsWith("http")
+    ? `/api/image-proxy?url=${encodeURIComponent(rawArtworkUrl)}`
+    : rawArtworkUrl;
   const [resolvedArtworkColors, setResolvedArtworkColors] = useState<Record<string, string>>({});
   const visiblePlayableLeaks = useMemo(
     () =>
@@ -286,7 +289,10 @@ export default function ArtistGridTrackerPage() {
     playableUrl?: string;
     sourceUrl?: string | null;
   }): Track => {
-    const coverUrl = era.image || artworkUrl;
+    const rawCoverUrl = era.image || artworkUrl;
+    const coverUrl = rawCoverUrl !== "/placeholder.svg" && rawCoverUrl.startsWith("http") && !rawCoverUrl.includes("image-proxy")
+      ? `/api/image-proxy?url=${encodeURIComponent(rawCoverUrl)}`
+      : rawCoverUrl;
     const proxiedPlayableUrl = playableUrl ? buildArtistGridPlaybackProxyUrl(playableUrl) : null;
 
     return normalizeTrackIdentity({
@@ -593,281 +599,234 @@ export default function ArtistGridTrackerPage() {
                 </Button>
               </DetailActionBar>
 
-              <section className={cn("artist-page-section home-motion-section page-panel overflow-hidden", PANEL_SURFACE_CLASS)}>
-                  <div className="artist-page-header home-section-header hover-desaturate-meta px-4 pt-6 pb-4 md:px-6">
-                    <div className="max-w-2xl">
-                      <h2 className="home-section-title text-white">Archive Browser</h2>
-                      <p className="mt-1 text-sm text-white/56">
-                        Switch tracker tabs and search inside the current archive.
-                      </p>
-                    </div>
+              <div className="flex flex-col gap-4 px-4 py-3 md:flex-row md:items-center md:justify-between md:px-6">
+                <div className="hide-scrollbar flex items-center gap-1.5 overflow-x-auto py-1">
+                  {data.tabs.map((tab) => {
+                    const active = tab === currentTab;
+                    return (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => handleSelectTab(tab)}
+                        className={cn(
+                          "h-8 shrink-0 rounded-full px-3.5 text-xs font-semibold uppercase tracking-wider transition-all duration-200 border",
+                          active
+                            ? "border-[hsl(var(--player-waveform))] bg-[hsl(var(--player-waveform))] text-black font-bold"
+                            : "border-white/5 bg-white/[0.02] text-white/60 hover:bg-white/[0.08] hover:text-white",
+                        )}
+                      >
+                        {tab}
+                      </button>
+                    );
+                  })}
+                </div>
 
-                    <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm text-white/46">
-                      <span>{filteredEras.length} eras visible</span>
-                      <span>{visiblePlayableLeaks.length} playable entries</span>
-                    </div>
-                  </div>
-
-                  <div className="border-t border-white/8 px-4 py-4 md:px-6">
-                    <div className="hide-scrollbar flex gap-2 overflow-x-auto">
-                      {data.tabs.map((tab) => {
-                        const active = tab === currentTab;
-                        return (
-                          <button
-                            key={tab}
-                            type="button"
-                            onClick={() => handleSelectTab(tab)}
-                            className={cn(
-                              "menu-sweep-hover inline-flex h-11 shrink-0 items-center justify-center rounded-full border px-4 text-xs font-semibold uppercase tracking-[0.14em] transition-colors",
-                              active
-                                ? "border-[hsl(var(--player-waveform))] bg-[hsl(var(--player-waveform))] text-black"
-                                : "border-white/10 bg-white/[0.03] text-white/68 hover:text-black",
-                            )}
-                          >
-                            {tab}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="border-t border-white/8 px-4 py-4 md:px-6 md:py-5">
-                    <div className="relative max-w-xl flex-1">
-                      <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-white/38" />
-                      <Input
-                        value={searchQuery}
-                        onChange={(event) => setSearchQuery(event.target.value)}
-                        placeholder={`Search ${pageTitle} entries...`}
-                        className="h-12 border-white/10 bg-white/[0.04] pl-11 pr-12 text-white placeholder:text-white/36"
-                      />
-                      {searchQuery ? (
-                        <button
-                          type="button"
-                          onClick={() => setSearchQuery("")}
-                          className="group menu-sweep-hover absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-white/45 transition-colors hover:bg-white/8 hover:text-white"
-                          aria-label="Clear search"
-                        >
-                          <X className="h-4 w-4 transition-transform duration-300 group-hover:rotate-90" />
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-              </section>
+                <div className="relative w-full md:max-w-xs">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/34" />
+                  <Input
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder="Search entries..."
+                    className="h-9 rounded-full border-white/5 bg-white/[0.02] pl-10 pr-9 text-xs text-white placeholder:text-white/28 focus-visible:ring-1 focus-visible:ring-white/10"
+                  />
+                  {searchQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery("")}
+                      className="absolute right-2.5 top-1/2 z-10 h-6 w-6 -translate-y-1/2 inline-flex items-center justify-center rounded-full text-white/40 hover:text-white transition-colors"
+                      aria-label="Clear search"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
+                </div>
+              </div>
 
               <>
                   {filteredEras.length > 0 ? (
-                    filteredEras.map(([eraKey, era]) => (
-                      <section key={eraKey} className={cn("artist-page-section home-motion-section page-panel overflow-hidden", PANEL_SURFACE_CLASS)}>
-                        <div className="artist-page-header home-section-header hover-desaturate-meta px-4 pt-6 pb-4 md:px-6">
-                          <div className="max-w-3xl">
-                              <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/38">
+                    <div className="space-y-6">
+                      {filteredEras.map(([eraKey, era]) => (
+                        <section key={eraKey} className={cn("artist-page-section home-motion-section page-panel overflow-hidden border border-white/[0.04] divide-y divide-white/[0.03]", PANEL_SURFACE_CLASS)}>
+                          <div className="artist-page-header home-section-header hover-desaturate-meta px-4 pt-5 pb-3 md:px-6 bg-white/[0.01]">
+                            <div className="max-w-3xl">
+                              <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-white/30">
                                 <span
-                                  className="h-2.5 w-2.5 rounded-full border border-white/10"
+                                  className="h-2 w-2 rounded-full border border-white/10"
                                   style={era.backgroundColor ? { backgroundColor: era.backgroundColor } : undefined}
                                 />
                                 <span>{currentTab || "Tracker"}</span>
-                                {era.extra ? <span className="text-white/28">/</span> : null}
-                                {era.extra ? <span>{era.extra}</span> : null}
+                                {era.timeline ? <span className="text-white/20">/</span> : null}
+                                {era.timeline ? <span>{era.timeline}</span> : null}
                               </div>
-                              <h2 className="home-section-title text-white">{era.name}</h2>
-                              {(() => {
-                                const eraSummary = [era.timeline, era.description].filter(Boolean).join(" ");
-                                const isExpanded = Boolean(expandedEraDescriptions[eraKey]);
-                                const canExpand = eraSummary.length > 220;
-
-                                if (!eraSummary) return null;
-
-                                return (
-                                  <div className="mt-2 max-w-2xl">
-                                    <p
-                                      className={cn(
-                                        "text-sm leading-6 text-white/56 md:text-[15px]",
-                                        !isExpanded && canExpand && "line-clamp-2",
-                                      )}
-                                    >
-                                      {eraSummary}
-                                    </p>
-                                    {canExpand ? (
-                                      <button
-                                        type="button"
-                                        className="mt-2 text-sm font-semibold text-white/62 transition-colors hover:text-white"
-                                        onClick={() => setExpandedEraDescriptions((current) => ({
-                                          ...current,
-                                          [eraKey]: !current[eraKey],
-                                        }))}
-                                      >
-                                        {isExpanded ? "Show less" : "See more"}
-                                      </button>
-                                    ) : null}
-                                  </div>
-                                );
-                              })()}
-                          </div>
-                          <p className="text-xs uppercase tracking-[0.16em] text-white/30">
-                            {Object.values(era.data || {}).reduce((sum, leaks) => sum + leaks.length, 0)} entries
-                          </p>
-                        </div>
-
-                        <div className="space-y-6 px-4 py-4 md:px-6 md:py-5">
-                          {Object.entries(era.data || {}).map(([groupName, leaks]) => (
-                            <div key={`${eraKey}-${groupName}`} className="space-y-3">
-                              <div className="flex items-center justify-between gap-3">
-                                <h3 className="text-sm font-semibold uppercase tracking-[0.18em] text-white/42">{groupName}</h3>
-                                <p className="text-xs uppercase tracking-[0.16em] text-white/30">{leaks.length} entries</p>
-                              </div>
-
-                              <div className="overflow-hidden rounded-[var(--surface-radius-md)] border border-white/10 bg-white/[0.02]">
-                                {leaks.map((leak, index) => {
-                                  const primaryUrl = getPrimaryLeakUrl(leak);
-                                  const resolvedPrimaryPlayableUrl = primaryUrl ? resolvedPlayableUrls.get(primaryUrl) : undefined;
-                                  const leakPlayable = canResolveArtistGridPlayableUrl(leak);
-                                  const isCurrentLeak = Boolean(
-                                    currentTrack
-                                      && primaryUrl
-                                      && resolvedPrimaryPlayableUrl
-                                      && isSameTrack(currentTrack, createPlayableTrack(leak, era, primaryUrl, resolvedPrimaryPlayableUrl)),
-                                  );
-                                  const leakTrack: Track = resolvedPrimaryPlayableUrl && primaryUrl
-                                    ? createPlayableTrack(leak, era, primaryUrl, resolvedPrimaryPlayableUrl)
-                                    : createArtistGridTrack({
-                                        leak,
-                                        era,
-                                        fallbackKey: `${sheetId}:${eraKey}:${groupName}:${leak.name}:${index}`,
-                                        isUnavailable: !leakPlayable,
-                                        sourceUrl: primaryUrl,
-                                      });
-                                  const contextMenuTrack = resolvedPrimaryPlayableUrl && primaryUrl
-                                    ? leakTrack
-                                    : { ...leakTrack, isUnavailable: true };
-                                  const titleBadges = [leak.type, leak.quality, leak.available_length].filter(Boolean).slice(0, 2);
-                                  const rowSubtitle = leak.extra && leak.extra !== groupName ? leak.extra : groupName;
-                                  const rowDescription = leak.description && leak.description !== rowSubtitle
-                                    ? leak.description
-                                    : null;
-                                  const rowDetailText = [rowSubtitle, rowDescription].filter(Boolean).join(" • ");
-
-                                  return (
-                                    <div
-                                      key={`${eraKey}-${groupName}-${leak.name}-${index}`}
-                                      className={cn(index > 0 && "border-t border-white/8")}
-                                    >
-                                      <TrackContextMenu track={contextMenuTrack} tracks={playableQueue} touchMenuMode="swipe-left">
-                                        <TrackListRow
-                                          actionSlotLayout="double"
-                                          className={cn("!min-h-[68px] py-2.5", !isCurrentLeak && "bg-transparent")}
-                                          desktopMeta={(
-                                            <div
-                                              className={cn(
-                                                "truncate text-sm",
-                                                isCurrentLeak
-                                                  ? "text-black"
-                                                  : "text-white/46 transition-colors duration-200 group-hover:text-[hsl(var(--dynamic-accent-foreground))]",
-                                              )}
-                                            >
-                                              {leak.leak_date || leak.file_date || groupName}
-                                            </div>
-                                          )}
-                                          disabled={!leakPlayable}
-                                          disabledLabel="Unavailable"
-                                          index={index}
-                                          isCurrent={isCurrentLeak}
-                                          isLiked={leakPlayable && isLiked(leakTrack.id)}
-                                          isPlaying={isCurrentLeak && isPlaying}
-                                          middleContent={null}
-                                          onPlay={() => {
-                                            if (leakPlayable) {
-                                              void handlePlayLeak(leak, era);
-                                              return;
-                                            }
-
-                                            if (primaryUrl) {
-                                              window.open(primaryUrl, "_blank", "noopener,noreferrer");
-                                            }
-                                          }}
-                                          subtitle={(
-                                            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                                              {rowDetailText ? (
-                                                <span
-                                                  className={cn(
-                                                    "min-w-0 text-xs leading-relaxed md:text-sm",
-                                                    isCurrentLeak ? "text-black/82" : "text-white/56",
-                                                  )}
-                                                  title={rowDetailText}
-                                                >
-                                                  {rowDetailText}
-                                                </span>
-                                              ) : null}
-                                              {titleBadges.map((item) => (
-                                                <span
-                                                  key={`${leak.name}-${item}-subtitle`}
-                                                  className={cn(
-                                                    "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em]",
-                                                    isCurrentLeak
-                                                      ? "border-black/15 bg-black/10 text-black/72"
-                                                      : "border-white/8 text-white/40",
-                                                  )}
-                                                >
-                                                  {item}
-                                                </span>
-                                              ))}
-                                            </div>
-                                          )}
-                                          title={leak.name || "Unknown Track"}
-                                          onToggleLike={leakPlayable ? () => toggleLike(leakTrack) : undefined}
-                                          track={leakTrack}
-                                          actionSlot={(
-                                            <>
-                                              {leakPlayable ? (
-                                                <button
-                                                  type="button"
-                                                  aria-label={`Queue ${leak.name || "track"}`}
-                                                  className={cn(
-                                                    "inline-flex h-8 w-8 items-center justify-center rounded-[var(--control-radius)] transition-colors",
-                                                    isCurrentLeak
-                                                      ? "text-black/78 hover:bg-black/10 hover:text-black"
-                                                      : "text-white/66 hover:bg-white/10 hover:text-white",
-                                                  )}
-                                                  onClick={(event) => {
-                                                    event.preventDefault();
-                                                    event.stopPropagation();
-                                                    void handleQueueLeak(leak, era);
-                                                  }}
-                                                >
-                                                  <Plus className="h-4 w-4" />
-                                                </button>
-                                              ) : null}
-                                              {primaryUrl ? (
-                                                <button
-                                                  type="button"
-                                                  aria-label={`Open source for ${leak.name || "track"}`}
-                                                  className={cn(
-                                                    "inline-flex h-8 w-8 items-center justify-center rounded-[var(--control-radius)] transition-colors",
-                                                    isCurrentLeak
-                                                      ? "text-black/78 hover:bg-black/10 hover:text-black"
-                                                      : "text-white/66 hover:bg-white/10 hover:text-white",
-                                                  )}
-                                                  onClick={(event) => {
-                                                    event.preventDefault();
-                                                    event.stopPropagation();
-                                                    window.open(primaryUrl, "_blank", "noopener,noreferrer");
-                                                  }}
-                                                >
-                                                  <ArrowUpRight className="h-4 w-4" />
-                                                </button>
-                                              ) : null}
-                                            </>
-                                          )}
-                                        />
-                                      </TrackContextMenu>
-                                    </div>
-                                  );
-                                })}
-                              </div>
+                              <h2 className="text-lg font-bold tracking-tight text-white md:text-xl">{era.name}</h2>
+                              {era.description ? (
+                                <p className="mt-1 text-xs leading-relaxed text-white/50 max-w-2xl line-clamp-2" title={era.description}>
+                                  {era.description}
+                                </p>
+                              ) : null}
                             </div>
-                          ))}
-                        </div>
-                      </section>
-                    ))
+                            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/30">
+                              {Object.values(era.data || {}).reduce((sum, leaks) => sum + leaks.length, 0)} entries
+                            </p>
+                          </div>
+
+                          <div className="divide-y divide-white/[0.03]">
+                            {Object.entries(era.data || {}).map(([groupName, leaks]) => (
+                              <div key={`${eraKey}-${groupName}`} className="divide-y divide-white/[0.02]">
+                                <div className="flex items-center justify-between gap-3 px-4 py-2 pt-4 pb-2 md:px-6 text-[10px] font-bold uppercase tracking-widest text-white/24 bg-white/[0.005]">
+                                  <span>{groupName}</span>
+                                  <span>{leaks.length} entries</span>
+                                </div>
+
+                                <div className="divide-y divide-white/[0.02]">
+                                  {leaks.map((leak, index) => {
+                                    const primaryUrl = getPrimaryLeakUrl(leak);
+                                    const resolvedPrimaryPlayableUrl = primaryUrl ? resolvedPlayableUrls.get(primaryUrl) : undefined;
+                                    const leakPlayable = canResolveArtistGridPlayableUrl(leak);
+                                    const isCurrentLeak = Boolean(
+                                      currentTrack
+                                        && primaryUrl
+                                        && resolvedPrimaryPlayableUrl
+                                        && isSameTrack(currentTrack, createPlayableTrack(leak, era, primaryUrl, resolvedPrimaryPlayableUrl)),
+                                    );
+                                    const leakTrack: Track = resolvedPrimaryPlayableUrl && primaryUrl
+                                      ? createPlayableTrack(leak, era, primaryUrl, resolvedPrimaryPlayableUrl)
+                                      : createArtistGridTrack({
+                                          leak,
+                                          era,
+                                          fallbackKey: `${sheetId}:${eraKey}:${groupName}:${leak.name}:${index}`,
+                                          isUnavailable: !leakPlayable,
+                                          sourceUrl: primaryUrl,
+                                        });
+                                    const contextMenuTrack = resolvedPrimaryPlayableUrl && primaryUrl
+                                      ? leakTrack
+                                      : { ...leakTrack, isUnavailable: true };
+                                    const titleBadges = [leak.type, leak.quality].filter(Boolean).slice(0, 2);
+                                    const rowSubtitle = leak.extra && leak.extra !== groupName ? leak.extra : null;
+                                    const rowSubtitleText = [rowSubtitle, leak.description].filter(Boolean).join(" • ");
+
+                                    return (
+                                      <div
+                                        key={`${eraKey}-${groupName}-${leak.name}-${index}`}
+                                      >
+                                        <TrackContextMenu track={contextMenuTrack} tracks={playableQueue} touchMenuMode="swipe-left">
+                                          <TrackListRow
+                                            actionSlotLayout="double"
+                                            className={cn("!min-h-[64px] py-2", !isCurrentLeak && "bg-transparent")}
+                                            desktopMeta={(
+                                              <div
+                                                className={cn(
+                                                  "truncate text-[11px] font-semibold uppercase tracking-wider",
+                                                  isCurrentLeak
+                                                    ? "text-black"
+                                                    : "text-white/28 transition-colors duration-200 group-hover:text-[hsl(var(--dynamic-accent-foreground))]",
+                                                )}
+                                              >
+                                                {leak.leak_date || leak.file_date || ""}
+                                              </div>
+                                            )}
+                                            disabled={!leakPlayable}
+                                            disabledLabel="Unavailable"
+                                            index={index}
+                                            isCurrent={isCurrentLeak}
+                                            isLiked={leakPlayable && isLiked(leakTrack.id)}
+                                            isPlaying={isCurrentLeak && isPlaying}
+                                            middleContent={null}
+                                            onPlay={() => {
+                                              if (leakPlayable) {
+                                                void handlePlayLeak(leak, era);
+                                                return;
+                                              }
+
+                                              if (primaryUrl) {
+                                                window.open(primaryUrl, "_blank", "noopener,noreferrer");
+                                              }
+                                            }}
+                                            subtitle={(
+                                              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                                {rowSubtitleText ? (
+                                                  <span
+                                                    className={cn(
+                                                      "min-w-0 text-xs",
+                                                      isCurrentLeak ? "text-black/82" : "text-white/45",
+                                                    )}
+                                                    title={rowSubtitleText}
+                                                  >
+                                                    {rowSubtitleText}
+                                                  </span>
+                                                ) : null}
+                                                {titleBadges.map((item) => (
+                                                  <span
+                                                    key={`${leak.name}-${item}-subtitle`}
+                                                    className={cn(
+                                                      "rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider",
+                                                      isCurrentLeak
+                                                        ? "border-black/15 bg-black/10 text-black/72"
+                                                        : "border-white/5 bg-white/[0.01] text-white/34",
+                                                    )}
+                                                  >
+                                                    {item}
+                                                  </span>
+                                                ))}
+                                              </div>
+                                            )}
+                                            title={leak.name || "Unknown Track"}
+                                            onToggleLike={leakPlayable ? () => toggleLike(leakTrack) : undefined}
+                                            track={leakTrack}
+                                            actionSlot={(
+                                              <>
+                                                {leakPlayable ? (
+                                                  <button
+                                                    type="button"
+                                                    aria-label={`Queue ${leak.name || "track"}`}
+                                                    className={cn(
+                                                      "inline-flex h-8 w-8 items-center justify-center rounded-[var(--control-radius)] transition-colors",
+                                                      isCurrentLeak
+                                                        ? "text-black/78 hover:bg-black/10 hover:text-black"
+                                                        : "text-white/66 hover:bg-white/10 hover:text-white",
+                                                    )}
+                                                    onClick={(event) => {
+                                                      event.preventDefault();
+                                                      event.stopPropagation();
+                                                      void handleQueueLeak(leak, era);
+                                                    }}
+                                                  >
+                                                    <Plus className="h-4 w-4" />
+                                                  </button>
+                                                ) : null}
+                                                {primaryUrl ? (
+                                                  <button
+                                                    type="button"
+                                                    aria-label={`Open source for ${leak.name || "track"}`}
+                                                    className={cn(
+                                                      "inline-flex h-8 w-8 items-center justify-center rounded-[var(--control-radius)] transition-colors",
+                                                      isCurrentLeak
+                                                        ? "text-black/78 hover:bg-black/10 hover:text-black"
+                                                        : "text-white/66 hover:bg-white/10 hover:text-white",
+                                                    )}
+                                                    onClick={(event) => {
+                                                      event.preventDefault();
+                                                      event.stopPropagation();
+                                                      window.open(primaryUrl, "_blank", "noopener,noreferrer");
+                                                    }}
+                                                  >
+                                                    <ArrowUpRight className="h-4 w-4" />
+                                                  </button>
+                                                ) : null}
+                                              </>
+                                            )}
+                                          />
+                                        </TrackContextMenu>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </section>
+                      ))}
+                    </div>
                   ) : (
                     <section className={cn("artist-page-section home-motion-section page-panel px-5 py-12 md:px-6", PANEL_SURFACE_CLASS)}>
                       <div className="flex flex-col items-center gap-4 text-center">

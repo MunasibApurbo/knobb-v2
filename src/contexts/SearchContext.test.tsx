@@ -45,8 +45,8 @@ vi.mock("@/contexts/SettingsContext", () => ({
   }),
 }));
 
-vi.mock("@/lib/api/tidalReferenceSearch", () => ({
-  searchTidalReference: (...args: unknown[]) => searchContextMocks.tidalSearch(...args),
+vi.mock("@/lib/api/qobuzReferenceSearch", () => ({
+  searchQobuzReference: (...args: unknown[]) => searchContextMocks.tidalSearch(...args),
 }));
 
 vi.mock("@/lib/api/youtubeMusicApi", () => ({

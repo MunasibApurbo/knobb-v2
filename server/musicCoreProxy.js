@@ -1,4 +1,4 @@
-const API_INSTANCE_POOL = [
+const ALLOWED_MUSIC_CORE_ORIGINS = [
   "https://hifi.geeked.wtf",
   "https://eu-central.monochrome.tf",
   "https://us-west.monochrome.tf",
@@ -10,7 +10,9 @@ const API_INSTANCE_POOL = [
   "https://hund.qqdl.site",
   "https://wolf.qqdl.site",
   "https://tidal.kinoplus.online",
+  "https://qdl-api.monochrome.tf",
   "https://qobuz.kennyy.com.br",
+  "https://mono.scavengerfurs.net",
 ];
 
 const DEFAULT_HEADERS = {
@@ -20,8 +22,8 @@ const DEFAULT_HEADERS = {
   Vary: "Origin",
 };
 
-const ALLOWED_ORIGINS = new Set(API_INSTANCE_POOL.map((url) => new URL(url).origin));
-const ALLOWED_PATH_PATTERN = /^\/(?:(?:track|video|info|recommendations|album|playlist|artist|search|cover|lyrics|mix|similar)\/?|api\/(?:get-music|get-album|download-music))$/;
+const ALLOWED_ORIGINS = new Set(ALLOWED_MUSIC_CORE_ORIGINS.map((url) => new URL(url).origin));
+const ALLOWED_PATH_PATTERN = /^\/(?:(?:track|trackManifests|video|info|recommendations|album|playlist|artist|search|cover|lyrics|mix|similar)\/?|api\/(?:get-music|get-album|get-artist|get-playlist|get-playlist-tracks|download-music))$/;
 
 function isAllowedMusicCoreTarget(target) {
   if (!(target instanceof URL)) return false;

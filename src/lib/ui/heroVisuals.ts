@@ -1,4 +1,4 @@
-export const HERO_SPLIT_MASK_IMAGE = "linear-gradient(to left, black 0%, black 34%, rgba(0,0,0,0.9) 48%, rgba(0,0,0,0.58) 62%, rgba(0,0,0,0.2) 80%, transparent 100%), linear-gradient(to top, transparent 0%, black 22%, black 100%)";
+export const HERO_SPLIT_MASK_IMAGE = "linear-gradient(to left, black 0%, black 34%, rgba(0,0,0,0.9) 48%, rgba(0,0,0,0.58) 62%, rgba(0,0,0,0.2) 80%, transparent 100%)";
 
 const DEFAULT_HERO_ACCENT = "220 70% 55%";
 
@@ -76,8 +76,7 @@ export function getHeroSplitOverlayBackground(accent?: string) {
     : cssVarColor("--dynamic-accent");
 
   return `linear-gradient(to right, hsl(${formatHeroColorSource(primary)} / 0.42) 0%, hsl(${formatHeroColorSource(soft)} / 0.24) 24%, hsl(${formatHeroColorSource(soft)} / 0.12) 48%, hsl(var(--background) / 0.18) 68%, transparent 100%),
-radial-gradient(circle at 58% 50%, hsl(var(--background) / 0.16) 0%, transparent 28%),
-linear-gradient(to top, hsl(var(--background)) 0%, hsl(var(--background) / 0.82) 18%, transparent 48%)`;
+radial-gradient(circle at 58% 50%, hsl(var(--background) / 0.16) 0%, transparent 28%)`;
 }
 
 export const HERO_SPLIT_OVERLAY_BACKGROUND = getHeroSplitOverlayBackground();

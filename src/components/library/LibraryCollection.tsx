@@ -9,10 +9,11 @@ import {
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { Library, List, Plus, Search, Settings, X } from "@/lib/icons/lucide-wrapper";
+import { Album, Library, List, Loader2, Music2, Plus, Search, Settings, Star, UserRound, X } from "@/lib/icons/lucide-wrapper";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { useLocation, useNavigate } from "react-router-dom";
+import type { PlaylistRouteKind } from "@/lib/ui/mediaNavigation";
 
 import { AlbumContextMenu } from "@/components/context-menu/AlbumContextMenu";
 import { ArtistContextMenu } from "@/components/context-menu/ArtistContextMenu";
@@ -36,6 +37,7 @@ import { useLocalFiles } from "@/contexts/LocalFilesContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useTrackSelectionShortcutsContext } from "@/contexts/TrackSelectionShortcutsContext";
 import { useFavoritePlaylists } from "@/hooks/library/useFavoritePlaylists";
+import { useQobuzLibraryDiscovery } from "@/hooks/library/useQobuzLibraryDiscovery";
 import { useMotionPreferences } from "@/hooks/ui/useMotionPreferences";
 import { usePlaylists } from "@/hooks/library/usePlaylists";
 import { useSavedAlbums } from "@/hooks/library/useSavedAlbums";
@@ -49,12 +51,19 @@ import {
   startPlaylistDrag,
 } from "@/lib/playlist/playlistDrag";
 import {
+  buildAlbumPath,
+  buildArtistPath,
+  buildPlaylistPath,
+} from "@/lib/ui/mediaNavigation";
+import {
   filterAudioTracks,
   getAlbumWithTracks,
   getPlaylistWithTracks,
+  qobuzTrackToAppTrack,
   tidalTrackToAppTrack,
 } from "@/lib/api/musicApi";
 import { cn } from "@/lib/utils/utils";
+import type { SearchAlbumResult, SearchArtistResult, SearchPlaylistResult } from "@/contexts/SearchContext";
 
 const LazyPlaylistCreateDialog = lazy(async () => {
   const module = await import("@/components/playlist/PlaylistCreateDialog");
@@ -71,7 +80,7 @@ type SelectablePlaylistItem = {
   title: string;
   active: boolean;
   playlistId: string;
-  playlistKind: "tidal" | "user";
+  playlistKind: PlaylistRouteKind;
 };
 
 const LIBRARY_TRANSPARENT_CONTROL_CLASS =
@@ -112,6 +121,19 @@ export function LibraryCollection({
   const location = useLocation();
   const collectionRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const qobuzSuggestionSeed = useMemo(() => {
+    const favoriteArtistName = favoriteArtists[0]?.artist_name?.trim();
+    if (favoriteArtistName) return favoriteArtistName;
+    const savedAlbumArtist = savedAlbums[0]?.album_artist?.trim();
+    if (savedAlbumArtist) return savedAlbumArtist;
+    const savedPlaylistTitle = favoritePlaylists[0]?.playlist_title?.trim();
+    if (savedPlaylistTitle) return savedPlaylistTitle;
+    return "";
+  }, [favoriteArtists, favoritePlaylists, savedAlbums]);
+  const qobuzDiscovery = useQobuzLibraryDiscovery(
+    librarySearchOpen ? librarySearch : "",
+    librarySearchOpen ? qobuzSuggestionSeed : "",
+  );
 
   const libraryFilters: Array<{ value: Exclude<FilterType, "all">; label: string }> = [
     { value: "playlists", label: t("sidebar.playlists") },
@@ -258,10 +280,45 @@ export function LibraryCollection({
         artist: album.album_artist,
       });
       if (album.album_cover_url) params.set("cover", album.album_cover_url);
-      navigate(`/album/tidal-${album.album_id}?${params.toString()}`);
+      navigate(`/album/qobuz-${album.album_id}?${params.toString()}`);
     },
     [navigate],
   );
+
+  const openQobuzAlbum = useCallback((album: SearchAlbumResult) => {
+    const path = buildAlbumPath({
+      albumId: album.id,
+      artistName: album.artist,
+      source: "qobuz",
+      title: album.title,
+    });
+    navigate(path, {
+      state: {
+        albumInfo: {
+          artist: album.artist,
+          coverUrl: album.coverUrl,
+          title: album.title,
+        },
+      },
+    });
+  }, [navigate]);
+
+  const openQobuzArtist = useCallback((artist: SearchArtistResult) => {
+    navigate(buildArtistPath(artist.id, artist.name, "qobuz"));
+  }, [navigate]);
+
+  const openQobuzPlaylist = useCallback((playlist: SearchPlaylistResult) => {
+    const path = buildPlaylistPath({ kind: "qobuz", playlistId: String(playlist.id) }) || `/playlist/qobuz-${playlist.id}`;
+    navigate(path, {
+      state: {
+        playlistInfo: {
+          coverUrl: playlist.coverUrl,
+          description: playlist.description,
+          title: playlist.title,
+        },
+      },
+    });
+  }, [navigate]);
 
   const handleDeleteLibraryPlaylist = useCallback(
     async (playlistId: string, playlistName: string, isActive: boolean) => {
@@ -388,8 +445,8 @@ export function LibraryCollection({
   const selectablePlaylistItems = useMemo<SelectablePlaylistItem[]>(
     () =>
       libraryItems
-        .filter((item): item is (typeof libraryItems)[number] & { type: "playlist"; playlistId: string; playlistKind: "tidal" | "user" } =>
-          item.type === "playlist" && Boolean(item.playlistId) && (item.playlistKind === "tidal" || item.playlistKind === "user"))
+        .filter((item): item is (typeof libraryItems)[number] & { type: "playlist"; playlistId: string; playlistKind: PlaylistRouteKind } =>
+          item.type === "playlist" && Boolean(item.playlistId) && (item.playlistKind === "tidal" || item.playlistKind === "qobuz" || item.playlistKind === "user"))
         .map((item) => ({
           id: item.id,
           title: item.title,
@@ -434,7 +491,7 @@ export function LibraryCollection({
     if (selectedItems.length === 0) return;
 
     const ownedPlaylists = selectedItems.filter((item) => item.playlistKind === "user");
-    const savedPlaylists = selectedItems.filter((item) => item.playlistKind === "tidal");
+    const savedPlaylists = selectedItems.filter((item) => item.playlistKind === "tidal" || item.playlistKind === "qobuz");
 
     const confirmationParts: string[] = [];
     if (ownedPlaylists.length > 0) {
@@ -670,7 +727,7 @@ export function LibraryCollection({
   const renderLibraryItem = useCallback((item: (typeof libraryItems)[number], index: number) => {
     const canAcceptPlaylistDrop = item.type === "liked" || (item.type === "playlist" && item.playlistKind === "user");
     const canDragLibraryItem = item.type !== "artist";
-    const isSelectablePlaylist = item.type === "playlist" && Boolean(item.playlistId) && (item.playlistKind === "tidal" || item.playlistKind === "user");
+    const isSelectablePlaylist = item.type === "playlist" && Boolean(item.playlistId) && (item.playlistKind === "tidal" || item.playlistKind === "qobuz" || item.playlistKind === "user");
     const isSelected = isSelectablePlaylist && selectedPlaylistIds.includes(item.id);
 
     const card = (
@@ -692,7 +749,7 @@ export function LibraryCollection({
           activateLibraryScope();
         }}
         onClick={(event) => {
-          if (isSelectablePlaylist && item.playlistId && (item.playlistKind === "tidal" || item.playlistKind === "user")) {
+          if (isSelectablePlaylist && item.playlistId && (item.playlistKind === "tidal" || item.playlistKind === "qobuz" || item.playlistKind === "user")) {
             handleSelectablePlaylistClick(event, {
               id: item.id,
               title: item.title,
@@ -760,10 +817,14 @@ export function LibraryCollection({
 
           if (item.type !== "playlist" || !item.playlistId) return;
 
-          if (item.playlistKind === "tidal") {
+          if (item.playlistKind === "tidal" || item.playlistKind === "qobuz") {
             startDeferredPlaylistDrag(event.dataTransfer, `${item.title} playlist`, async () => {
-              const { tracks } = await getPlaylistWithTracks(item.playlistId!);
-              const appTracks = filterAudioTracks(tracks.map((track) => tidalTrackToAppTrack(track)));
+              const isQobuz = item.playlistKind === "qobuz";
+              const queryId = isQobuz ? `qobuz-${item.playlistId}` : item.playlistId!;
+              const { tracks } = await getPlaylistWithTracks(queryId);
+              const appTracks = filterAudioTracks(tracks.map((track) => 
+                isQobuz ? qobuzTrackToAppTrack(track) : tidalTrackToAppTrack(track)
+              ));
               if (appTracks.length === 0) return null;
               return {
                 label: item.title,
@@ -813,7 +874,7 @@ export function LibraryCollection({
           playlistId={item.playlistId}
           shareToken={item.playlistShareToken}
           coverUrl={item.imageUrl}
-          kind={item.playlistKind === "tidal" ? "tidal" : "user"}
+          kind={item.playlistKind}
           visibility={playlist?.visibility}
           tracks={playlist?.tracks}
           onDelete={item.playlistKind === "user"
@@ -869,7 +930,154 @@ export function LibraryCollection({
     userPlaylists,
   ]);
 
-  const actionButtonClassName = "menu-sweep-hover relative flex h-11 w-11 items-center justify-center overflow-hidden rounded-full text-white/78 transition-[background-color,border-color,color,transform] hover:text-white";
+  const actionButtonClassName =
+    "menu-sweep-hover relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/8 bg-white/[0.03] supports-[backdrop-filter]:bg-white/[0.01] supports-[backdrop-filter]:backdrop-blur-xl text-white/70 transition-[background-color,border-color,color,transform] hover:border-white/14 hover:bg-white/[0.06] hover:text-white";
+
+  const hasQobuzDiscoveryResults =
+    qobuzDiscovery.results.artists.length > 0 ||
+    qobuzDiscovery.results.albums.length > 0 ||
+    qobuzDiscovery.results.playlists.length > 0 ||
+    qobuzDiscovery.results.tracks.length > 0;
+
+  const renderQobuzDiscoveryRow = ({
+    imageUrl,
+    label,
+    onClick,
+    rounded = false,
+    subtitle,
+    title,
+    type,
+  }: {
+    imageUrl?: string | null;
+    label: string;
+    onClick: () => void;
+    rounded?: boolean;
+    subtitle: string;
+    title: string;
+    type: "album" | "artist" | "playlist" | "track";
+  }) => {
+    const Icon = type === "artist" ? UserRound : type === "album" ? Album : type === "track" ? Music2 : List;
+
+    return (
+      <button
+        key={`${type}-${title}-${subtitle}`}
+        type="button"
+        onClick={() => {
+          setIsLibraryScopeActive(false);
+          clearPlaylistSelection();
+          onClick();
+        }}
+        className="menu-sweep-hover group relative flex w-full items-center gap-3 overflow-hidden rounded-[calc(var(--control-radius)+6px)] px-3 py-2.5 text-left transition-colors hover:bg-white/[0.06] focus-visible:bg-white/[0.07] focus-visible:outline-none"
+      >
+        <span className={`relative h-11 w-11 shrink-0 overflow-hidden bg-white/[0.06] ${rounded ? "website-avatar rounded-full" : "rounded-[var(--control-radius)]"}`}>
+          {imageUrl ? (
+            <img
+              src={imageUrl}
+              alt={title}
+              loading="lazy"
+              decoding="async"
+              className="h-full w-full object-cover"
+              onError={(event) => {
+                (event.target as HTMLImageElement).src = "/placeholder.svg";
+              }}
+            />
+          ) : (
+            <span className="flex h-full w-full items-center justify-center">
+              <Icon className="h-5 w-5 text-white/52" />
+            </span>
+          )}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[0.86rem] font-semibold leading-tight text-white/90 group-hover:text-white">
+            {title}
+          </span>
+          <span className="mt-0.5 block truncate text-[0.72rem] font-medium leading-tight text-white/48 group-hover:text-white/68">
+            {subtitle}
+          </span>
+        </span>
+        <span className="shrink-0 rounded-full border border-white/8 bg-white/[0.04] px-2 py-1 text-[0.62rem] font-bold uppercase tracking-[0.14em] text-white/45 group-hover:text-white/70">
+          {label}
+        </span>
+      </button>
+    );
+  };
+
+  const renderQobuzDiscovery = () => {
+    if (!librarySearchOpen || !qobuzDiscovery.activeQuery) return null;
+
+    const heading = qobuzDiscovery.isSuggestionMode ? "Qobuz suggestions" : "Qobuz results";
+    const helper = qobuzDiscovery.isSuggestionMode
+      ? `Based on ${qobuzDiscovery.activeQuery}`
+      : `Search Qobuz for ${qobuzDiscovery.activeQuery}`;
+
+    return (
+      <div className="mx-3 mb-5 mt-3 overflow-hidden rounded-[calc(var(--panel-radius)-6px)] border border-white/8 bg-white/[0.025]">
+        <div className="flex items-center justify-between gap-3 border-b border-white/6 px-3 py-2.5">
+          <div className="min-w-0">
+            <p className="truncate text-[0.72rem] font-black uppercase tracking-[0.16em] text-white/78">{heading}</p>
+            <p className="mt-0.5 truncate text-[0.72rem] font-medium text-white/42">{helper}</p>
+          </div>
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[hsl(var(--player-waveform)/0.14)] text-[hsl(var(--player-waveform))]">
+            {qobuzDiscovery.status === "loading" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Star className="h-4 w-4" />
+            )}
+          </span>
+        </div>
+
+        <div className="space-y-1 p-1.5">
+          {qobuzDiscovery.status === "error" ? (
+            <div className="px-3 py-4 text-xs font-medium text-white/48">
+              {qobuzDiscovery.error || "Qobuz discovery is temporarily unavailable."}
+            </div>
+          ) : qobuzDiscovery.status === "loading" && !hasQobuzDiscoveryResults ? (
+            <div className="px-3 py-4 text-xs font-medium text-white/48">
+              Loading Qobuz matches...
+            </div>
+          ) : !hasQobuzDiscoveryResults ? (
+            <div className="px-3 py-4 text-xs font-medium text-white/48">
+              No Qobuz matches yet.
+            </div>
+          ) : (
+            <>
+              {qobuzDiscovery.results.artists.slice(0, 4).map((artist) =>
+                renderQobuzDiscoveryRow({
+                  imageUrl: artist.imageUrl,
+                  label: "Artist",
+                  onClick: () => openQobuzArtist(artist),
+                  rounded: true,
+                  subtitle: qobuzDiscovery.isSuggestionMode ? "Similar artist" : "Artist profile",
+                  title: artist.name,
+                  type: "artist",
+                }),
+              )}
+              {qobuzDiscovery.results.albums.slice(0, 4).map((album) =>
+                renderQobuzDiscoveryRow({
+                  imageUrl: album.coverUrl,
+                  label: "Album",
+                  onClick: () => openQobuzAlbum(album),
+                  subtitle: album.artist,
+                  title: album.title,
+                  type: "album",
+                }),
+              )}
+              {qobuzDiscovery.results.playlists.slice(0, 3).map((playlist) =>
+                renderQobuzDiscoveryRow({
+                  imageUrl: playlist.coverUrl,
+                  label: "Mix",
+                  onClick: () => openQobuzPlaylist(playlist),
+                  subtitle: playlist.trackCount > 0 ? `${playlist.trackCount} songs` : "Qobuz playlist",
+                  title: playlist.title,
+                  type: "playlist",
+                }),
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div
@@ -878,38 +1086,38 @@ export function LibraryCollection({
       onFocusCapture={() => setIsLibraryScopeActive(true)}
       onPointerDownCapture={() => setIsLibraryScopeActive(true)}
     >
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/10 pl-4 pr-4">
-        <div className="flex min-w-0 items-center gap-4 text-white pl-4">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center">
-            <Library className="h-5 w-5" />
+      <div className="flex h-12 shrink-0 items-center justify-between pl-4 pr-4 mt-4">
+        <div className="flex min-w-0 items-center gap-3 text-white/80 pl-2">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center">
+            <Library className="h-[18px] w-[18px]" />
           </span>
-          <span className="truncate text-sm font-bold tracking-tight leading-7">{t("sidebar.yourLibrary")}</span>
+          <span className="truncate text-sm font-bold tracking-tight">{t("sidebar.yourLibrary")}</span>
         </div>
         <div className="flex items-center gap-1">
           <button
             type="button"
-            className={actionButtonClassName}
+            className="group sidebar-control icon-swipe-hover relative h-9 w-9 overflow-hidden rounded-full border-0 bg-transparent flex items-center justify-center shrink-0"
             onClick={handleCreatePlaylistAction}
             title={user ? t("sidebar.newPlaylist") : "Sign in to create playlist"}
             aria-label={user ? t("sidebar.newPlaylist") : "Sign in to create playlist"}
           >
-            <Plus className="h-5 w-5" />
+            <Plus className="h-5 w-5 transition-transform duration-300 group-hover:scale-110" />
           </button>
           {showSettingsAction ? (
             <button
               type="button"
-              className={actionButtonClassName}
+              className="group sidebar-control icon-swipe-hover relative h-9 w-9 overflow-hidden rounded-full border-0 bg-transparent flex items-center justify-center shrink-0"
               onClick={() => navigate("/settings")}
               title={t("nav.settings")}
               aria-label={t("nav.settings")}
             >
-              <Settings className="h-5 w-5" />
+              <Settings className="h-5 w-5 transition-transform duration-300 group-hover:rotate-45" />
             </button>
           ) : null}
         </div>
       </div>
 
-      <div className="library-filter-row flex w-full items-center gap-1.5 border-b border-white/10 pl-3 pr-3 py-3 select-none">
+      <div className="library-filter-row flex w-full items-center gap-1.5 pl-3 pr-3 py-2 select-none">
         {libraryFilters.map((libraryFilter) => {
           const active = filter === libraryFilter.value;
 
@@ -919,10 +1127,11 @@ export function LibraryCollection({
               type="button"
               aria-pressed={active}
               onClick={() => setFilter(active ? "all" : libraryFilter.value)}
-              className={`library-filter-button menu-sweep-hover group relative flex h-10 min-w-0 flex-1 overflow-hidden rounded-[var(--radius)] border px-3 text-[10px] font-bold uppercase tracking-[0.06em] shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] transition-[background-color,border-color,color,box-shadow] ${active
-                  ? "border-[hsl(var(--player-waveform)/0.82)] bg-[hsl(var(--player-waveform))] text-black shadow-[0_14px_30px_rgba(0,0,0,0.28)]"
-                  : `${LIBRARY_TRANSPARENT_CONTROL_CLASS} text-white/72 hover:border-white/16 hover:text-black`
-                }`}
+              className={`library-filter-button menu-sweep-hover group relative flex h-8 min-w-0 flex-1 overflow-hidden rounded-full border px-3 text-[11px] font-semibold tracking-tight transition-[background-color,border-color,color,box-shadow] ${
+                active
+                  ? "border-transparent bg-[hsl(var(--player-waveform))] text-black shadow-[0_6px_15px_rgba(0,0,0,0.3)]"
+                  : "border-white/5 bg-white/[0.03] hover:border-white/12 hover:bg-white/[0.08] text-white/64 hover:text-white"
+              }`}
             >
               {active ? (
                 <motion.span
@@ -932,18 +1141,18 @@ export function LibraryCollection({
               ) : null}
               <span className="library-filter-label relative z-10 flex h-full min-w-0 w-full items-center justify-center px-1">
                 <span className="truncate">{libraryFilter.label}</span>
-                {active ? <X className="ml-1 h-3 w-3 shrink-0 opacity-60 transition-all group-hover:rotate-90 group-hover:opacity-100" /> : null}
+                {active ? <X className="ml-1 h-2.5 w-2.5 shrink-0 opacity-60 transition-all group-hover:rotate-90 group-hover:opacity-100" /> : null}
               </span>
             </button>
           );
         })}
       </div>
 
-      <div className="flex w-full shrink-0 items-center gap-2 border-b border-white/5 pl-4 pr-4 py-3">
+      <div className="flex w-full shrink-0 items-center gap-2 pl-4 pr-4 py-2 border-b border-white/5">
         {librarySearchOpen ? (
-          <div className={`flex h-11 w-full items-center gap-3 rounded-full border px-4 ${LIBRARY_TRANSPARENT_CONTROL_CLASS}`}>
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center text-white/78">
-              <Search className="h-4 w-4" />
+          <div className="flex h-10 w-full items-center gap-2 rounded-full border border-white/8 bg-white/[0.04] px-3">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center text-white/60">
+              <Search className="h-[18px] w-[18px]" />
             </span>
             <input
               ref={searchInputRef}
@@ -951,14 +1160,14 @@ export function LibraryCollection({
               value={librarySearch}
               onChange={(event) => setLibrarySearch(event.target.value)}
               placeholder={t("sidebar.searchLibraryPlaceholder")}
-              className="w-full bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground"
+              className="w-full bg-transparent text-xs font-semibold text-foreground outline-none placeholder:text-muted-foreground/60"
             />
             <button
               type="button"
               onClick={() => {
                 closeLibrarySearch();
               }}
-              className="group menu-sweep-hover flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white/78 transition-all hover:text-white"
+              className="group menu-sweep-hover flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white/60 transition-all hover:text-white"
               aria-label="Close library search"
             >
               <X className="h-4 w-4 transition-transform duration-300 group-hover:rotate-90" />
@@ -969,24 +1178,22 @@ export function LibraryCollection({
             <button
               type="button"
               onClick={() => setLibrarySearchOpen(true)}
-              className={`menu-sweep-hover flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border text-white/78 transition-[background-color,border-color,color] hover:border-white/16 hover:text-black ${LIBRARY_TRANSPARENT_CONTROL_CLASS}`}
+              className="group sidebar-control icon-swipe-hover relative h-9 w-9 overflow-hidden rounded-full border-0 bg-transparent flex items-center justify-center shrink-0"
               aria-label={t("sidebar.searchLibraryPlaceholder")}
             >
-              <span className="flex h-8 w-8 items-center justify-center">
-                <Search className="h-4 w-4" />
-              </span>
+              <Search className="h-5 w-5 transition-transform duration-300 group-hover:scale-110" />
             </button>
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className={`menu-sweep-hover flex h-11 min-w-0 flex-1 items-center justify-end gap-2 overflow-hidden rounded-full border pl-3 pr-2 text-[13px] font-bold tracking-tight text-white/78 transition-[background-color,border-color,color] outline-none hover:border-white/16 hover:text-black ${LIBRARY_TRANSPARENT_CONTROL_CLASS}`}
+                  className="menu-sweep-hover flex h-9 min-w-0 flex-1 items-center justify-end gap-2 overflow-hidden rounded-full border border-white/5 bg-white/[0.03] pl-3.5 pr-2.5 text-[11px] font-semibold tracking-tight text-white/70 transition-all outline-none hover:border-white/12 hover:bg-white/[0.06] hover:text-white"
                   aria-label="Sort library"
                 >
                   <span className="truncate leading-none">{librarySort === "recents" ? t("sidebar.recents") : t("sidebar.alphabetical")}</span>
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center">
-                    <List className="h-4 w-4" />
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center text-white/50">
+                    <List className="h-4.5 w-4.5" />
                   </span>
                 </button>
               </DropdownMenuTrigger>
@@ -1013,12 +1220,13 @@ export function LibraryCollection({
         <div className={libraryItemStyle === "list" ? "space-y-1 pl-6 pr-4 py-2" : "space-y-0 pb-0"}>
           {libraryItems.length === 0 ? (
             <div className="px-4 py-8 text-center text-sm text-muted-foreground">
-              {t("sidebar.noMatchesFound")}
+              {librarySearch.trim() ? "No saved matches found" : t("sidebar.noMatchesFound")}
             </div>
           ) : (
             libraryItems.map((item, index) => renderLibraryItem(item, index))
           )}
         </div>
+        {renderQobuzDiscovery()}
       </ScrollArea>
 
       {showCreate ? (

@@ -13,6 +13,8 @@ const BASE_BACKGROUND_ROUTE_PATHS = [
   APP_HOME_PATH,
   "/browse",
   "/search",
+  "/artist/warmup",
+  "/album/warmup",
 ] as const;
 const LIBRARY_BACKGROUND_ROUTE_PATHS = [
   ...BASE_BACKGROUND_ROUTE_PATHS,
@@ -26,7 +28,7 @@ const ACCOUNT_BACKGROUND_ROUTE_PATHS = [
   "/profile",
   "/notifications",
 ] as const;
-const MAX_BACKGROUND_ROUTE_WARMUPS = 1;
+const MAX_BACKGROUND_ROUTE_WARMUPS = 4;
 
 function waitForBackgroundSlot(timeout = 1400) {
   return new Promise<void>((resolve) => {

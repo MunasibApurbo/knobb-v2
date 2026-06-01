@@ -43,7 +43,6 @@ console.log("Knobb deploy report\n");
 const buildFiles = [
   "dist/index.html",
   "dist/404.html",
-  "dist/_redirects",
   "dist/_headers",
   "dist/site.webmanifest",
   "dist/sw.js",
@@ -54,8 +53,8 @@ for (const buildFile of buildFiles) {
 }
 
 printResult(
-  compareFiles("public/_redirects", "dist/_redirects"),
-  "Built redirects match source",
+  exists("netlify.toml") && read("netlify.toml").includes('from = "/*"'),
+  "Netlify redirects configured",
 );
 printResult(
   compareFiles("public/_headers", "dist/_headers"),

@@ -148,7 +148,7 @@ export function getMediaCardGridCssVars(size: MediaCardSize) {
   const metrics = getMediaCardGridMetrics(size, 1440);
 
   return {
-    gap: "clamp(16px, 1.2vw + 8px, 24px)",
+    gap: "clamp(12px, calc(12px * var(--app-ui-scale)), 18px)",
     minWidth: `${Math.round(metrics.minWidth)}px`,
     idealWidth: "17.5vw",
     maxWidth: `${Math.round(metrics.maxWidth)}px`,

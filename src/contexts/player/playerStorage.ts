@@ -17,6 +17,12 @@ const PLAYBACK_SPEED_KEY = "playback-speed";
 const PRESERVE_PITCH_KEY = "preserve-pitch";
 const PLAYER_STATE_KEY = "player-state-v1";
 const DEFAULT_EQ_GAINS = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+const MIN_PREAMP_DB = -20;
+const MAX_PREAMP_DB = 20;
+const MIN_CROSSFADE_SECONDS = 0;
+const MAX_CROSSFADE_SECONDS = 20;
+const MIN_PLAYBACK_SPEED = 0.8;
+const MAX_PLAYBACK_SPEED = 2;
 type PersistedPlayerState = Pick<
   PlayerState,
   "currentTime" | "currentTrack" | "duration" | "queue" | "repeat" | "rightPanelTab" | "showRightPanel" | "shuffle" | "volume"
@@ -40,10 +46,15 @@ function writeStorage(key: string, value: string) {
   }
 }
 
-function readStoredNumber(key: string, fallback: number) {
+function clampNumber(value: number, min: number, max: number) {
+  if (!Number.isFinite(value)) return min;
+  return Math.min(Math.max(value, min), max);
+}
+
+function readStoredNumber(key: string, fallback: number, min = Number.NEGATIVE_INFINITY, max = Number.POSITIVE_INFINITY) {
   const raw = readStorage(key);
   const parsed = raw === null ? NaN : Number(raw);
-  return Number.isFinite(parsed) ? parsed : fallback;
+  return Number.isFinite(parsed) ? clampNumber(parsed, min, max) : fallback;
 }
 
 function readStoredBoolean(key: string, fallback = false) {
@@ -163,10 +174,10 @@ export function createInitialPlayerState(): PlayerState {
     equalizerEnabled: readStoredBoolean(EQUALIZER_ENABLED_KEY),
     eqGains: readStoredEqGains(),
     eqPreset: readStorage(EQUALIZER_PRESET_KEY) || "flat",
-    preampDb: readStoredNumber(PREAMP_DB_KEY, 0),
+    preampDb: readStoredNumber(PREAMP_DB_KEY, 0, MIN_PREAMP_DB, MAX_PREAMP_DB),
     monoAudioEnabled: readStoredBoolean(MONO_AUDIO_KEY),
-    crossfadeDuration: readStoredNumber(CROSSFADE_DURATION_KEY, 0),
-    playbackSpeed: readStoredNumber(PLAYBACK_SPEED_KEY, 1),
+    crossfadeDuration: readStoredNumber(CROSSFADE_DURATION_KEY, 0, MIN_CROSSFADE_SECONDS, MAX_CROSSFADE_SECONDS),
+    playbackSpeed: readStoredNumber(PLAYBACK_SPEED_KEY, 1, MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED),
     preservePitch: readStoredBoolean(PRESERVE_PITCH_KEY, true),
     sleepTimerEndsAt: null,
     isFullScreen: false,
@@ -202,7 +213,7 @@ export function persistEqPreset(preset: string) {
 }
 
 export function persistPreampDb(value: number) {
-  writeStorage(PREAMP_DB_KEY, String(value));
+  writeStorage(PREAMP_DB_KEY, String(clampNumber(value, MIN_PREAMP_DB, MAX_PREAMP_DB)));
 }
 
 export function persistMonoAudioEnabled(enabled: boolean) {
@@ -210,11 +221,11 @@ export function persistMonoAudioEnabled(enabled: boolean) {
 }
 
 export function persistCrossfadeDuration(seconds: number) {
-  writeStorage(CROSSFADE_DURATION_KEY, String(seconds));
+  writeStorage(CROSSFADE_DURATION_KEY, String(clampNumber(seconds, MIN_CROSSFADE_SECONDS, MAX_CROSSFADE_SECONDS)));
 }
 
 export function persistPlaybackSpeed(speed: number) {
-  writeStorage(PLAYBACK_SPEED_KEY, String(speed));
+  writeStorage(PLAYBACK_SPEED_KEY, String(clampNumber(speed, MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)));
 }
 
 export function persistPreservePitch(enabled: boolean) {

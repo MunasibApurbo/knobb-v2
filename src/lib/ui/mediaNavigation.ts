@@ -8,7 +8,7 @@ import { getTrackMixId } from "@/lib/track/trackMix";
 import type { Track } from "@/types/music";
 import { buildSourceTrackId, getTrackSource, getTrackSourceId } from "@/lib/utils/librarySources";
 
-export type PlaylistRouteKind = "tidal" | "youtube-music" | "user" | "shared" | "liked";
+export type PlaylistRouteKind = "tidal" | "qobuz" | "youtube-music" | "user" | "shared" | "liked";
 
 const DEFAULT_PUBLIC_SITE_ORIGIN = "https://knobb.netlify.app";
 
@@ -75,15 +75,15 @@ export async function copyPlainTextToClipboard(text: string) {
   }
 }
 
-export function buildArtistPath(artistId: number | string, artistName: string, source: "tidal" | "youtube-music" | "local" = "tidal") {
+export function buildArtistPath(artistId: number | string, artistName: string, source: "tidal" | "qobuz" | "youtube-music" | "local" = "qobuz") {
   const params = new URLSearchParams({ name: artistName });
-  const normalizedArtistId = source === "youtube-music" ? `ytm-${artistId}` : artistId;
+  const normalizedArtistId = source === "youtube-music" ? `ytm-${artistId}` : source === "qobuz" ? `qobuz-${artistId}` : artistId;
   return `/artist/${normalizedArtistId}?${params.toString()}`;
 }
 
-export function buildArtistMixPath(artistId: number | string, artistName: string, source: "tidal" | "youtube-music" | "local" = "tidal") {
+export function buildArtistMixPath(artistId: number | string, artistName: string, source: "tidal" | "qobuz" | "youtube-music" | "local" = "qobuz") {
   const params = new URLSearchParams({ name: artistName });
-  const normalizedArtistId = source === "youtube-music" ? `ytm-${artistId}` : artistId;
+  const normalizedArtistId = source === "youtube-music" ? `ytm-${artistId}` : source === "qobuz" ? `qobuz-${artistId}` : artistId;
   return `/artist/${normalizedArtistId}/mix?${params.toString()}`;
 }
 
@@ -108,23 +108,25 @@ export function buildAlbumPath({
   albumId,
   title,
   artistName,
-  source = "tidal",
+  source = "qobuz",
 }: {
   albumId: number | string;
   title?: string;
   artistName?: string;
-  source?: "tidal" | "youtube-music";
+  source?: "tidal" | "qobuz" | "youtube-music";
 }) {
   const params = new URLSearchParams();
   if (title) params.set("title", title);
   if (artistName) params.set("artist", artistName);
 
   const normalizedAlbumId =
-    typeof albumId === "string" && (albumId.startsWith("tidal-") || albumId.startsWith("ytm-"))
+    typeof albumId === "string" && (albumId.startsWith("tidal-") || albumId.startsWith("qobuz-") || albumId.startsWith("ytm-"))
       ? albumId
       : source === "youtube-music"
         ? `ytm-${albumId}`
-        : `tidal-${albumId}`;
+        : source === "qobuz"
+          ? `qobuz-${albumId}`
+        : `qobuz-${albumId}`;
 
   const query = params.toString();
   return `/album/${normalizedAlbumId}${query ? `?${query}` : ""}`;
@@ -139,7 +141,7 @@ export function buildTrackAlbumPath(
     albumId: track.albumId,
     title: track.album,
     artistName: track.artist,
-    source: track.source === "youtube-music" ? "youtube-music" : "tidal",
+    source: track.source === "youtube-music" ? "youtube-music" : track.source === "qobuz" ? "qobuz" : "qobuz",
   });
 }
 
@@ -270,6 +272,9 @@ export function buildPlaylistPath({
   if (kind === "user") {
     return playlistId !== undefined ? `/my-playlist/${playlistId}` : null;
   }
+  if (kind === "qobuz") {
+    return playlistId !== undefined ? `/playlist/qobuz-${playlistId}` : null;
+  }
   return playlistId !== undefined ? `/playlist/${playlistId}` : null;
 }
 
@@ -328,7 +333,7 @@ export async function navigateToTrackAlbum(track: Track, navigate: NavigateFunct
       albumId: track.albumId,
       title: track.album,
       artistName: track.artist,
-      source: track.source === "youtube-music" ? "youtube-music" : "tidal",
+      source: track.source === "youtube-music" ? "youtube-music" : track.source === "qobuz" ? "qobuz" : "tidal",
     });
     void preloadRouteModule(albumPath);
     navigate(albumPath, {

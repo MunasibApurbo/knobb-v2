@@ -3,18 +3,19 @@ import { useNavigate } from "react-router-dom";
 import { warmArtistPageData } from "@/lib/api/musicApi";
 import { buildArtistPath } from "@/lib/ui/mediaNavigation";
 import { preloadRouteModule } from "@/lib/navigation/routePreload";
+import { preloadArtistData } from "@/hooks/data/useArtistPageData";
 
 interface Artist {
   id?: number | string;
   name: string;
-  source?: "tidal" | "youtube-music" | "local";
+  source?: "qobuz" | "youtube-music" | "local";
 }
 
 interface ArtistsLinkProps {
   artists?: Artist[];
   name?: string; // Fallback single name
   artistId?: number | string; // Fallback single ID
-  source?: "tidal" | "youtube-music" | "local";
+  source?: "qobuz" | "youtube-music" | "local";
   className?: string;
   truncate?: boolean;
   onClick?: (e: MouseEvent<HTMLButtonElement>) => void;
@@ -28,7 +29,7 @@ export function ArtistsLink({
   artists,
   name,
   artistId,
-  source = typeof artistId === "string" ? "youtube-music" : "tidal",
+  source = typeof artistId === "string" ? "youtube-music" : "qobuz",
   className = "",
   truncate = true,
   onClick,
@@ -44,15 +45,19 @@ export function ArtistsLink({
   if (normalizedArtists.length === 0) return null;
 
   const buildTargetPath = (artist: Artist) => artist.id
-    ? buildArtistPath(artist.id, artist.name, artist.source || "tidal")
+    ? buildArtistPath(artist.id, artist.name, artist.source || "qobuz")
     : `/search?q=${encodeURIComponent(artist.name)}`;
 
   const handlePrefetch = (artist: Artist) => {
     void preloadRouteModule(buildTargetPath(artist));
 
+    if (artist.name) {
+      void preloadArtistData(artist.name, artist.id ? String(artist.id) : undefined);
+    }
+
     const candidateArtistId = artist.id;
-    const candidateSource = artist.source || "tidal";
-    if (typeof candidateArtistId === "number" && candidateSource === "tidal") {
+    const candidateSource = artist.source || "qobuz";
+    if (typeof candidateArtistId === "number" && candidateSource === "qobuz") {
       void warmArtistPageData(candidateArtistId);
     }
   };

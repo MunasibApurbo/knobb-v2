@@ -21,6 +21,7 @@ export type PlaybackSource = {
   fallbackUrl?: string;
   fallbackVideoHeight?: number;
   mediaElementKind?: "audio" | "video";
+  duration?: number;
   videoHeight?: number;
   videoQualityPreference?: VideoQualityPreference;
   url: string;

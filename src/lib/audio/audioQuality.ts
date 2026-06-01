@@ -39,18 +39,18 @@ const AUDIO_QUALITY_LABELS: Record<AppLanguage, Record<AudioQuality, string>> = 
 
 const SOURCE_AWARE_OPTION_LABELS: Partial<Record<AudioQualitySource, Partial<Record<AudioQuality, string>>>> = {
   tidal: {
-    AUTO: "Auto (Adaptive)",
-    LOW: "AAC 96kbps",
-    HIGH: "AAC 320kbps",
-    LOSSLESS: "Lossless (16-bit)",
-    MAX: "Hi-Res Lossless (24-bit)",
+    AUTO: "Auto",
+    LOW: "96 kbps",
+    HIGH: "320 kbps",
+    LOSSLESS: "Lossless",
+    MAX: "Max",
   },
   qobuz: {
-    AUTO: "Auto (Adaptive)",
-    LOW: "AAC 96kbps",
-    HIGH: "AAC 320kbps",
-    LOSSLESS: "Lossless (16-bit)",
-    MAX: "Hi-Res Lossless (24-bit)",
+    AUTO: "Auto",
+    LOW: "96 kbps",
+    HIGH: "320 kbps",
+    LOSSLESS: "Lossless",
+    MAX: "Max",
   },
 };
 
@@ -74,24 +74,24 @@ const GENERIC_AUDIO_QUALITY_TAGS: Record<AudioQuality, string> = {
 
 const SOURCE_AWARE_TAGS: Partial<Record<AudioQualitySource, Partial<Record<AudioQuality, string>>>> = {
   "youtube-music": {
-    AUTO: "Uses the strongest YouTube Music stream available",
-    LOW: "About 96 kbps",
-    MEDIUM: "About 160 kbps",
-    HIGH: "Best available YouTube Music stream",
+    AUTO: "Adaptive streaming",
+    LOW: "96 kbps compressed",
+    MEDIUM: "160 kbps compressed",
+    HIGH: "High quality audio",
   },
   tidal: {
-    AUTO: "Targets the best stream available for each track",
-    LOW: "Low-bitrate fallback stream",
-    HIGH: "AAC 320kbps",
-    LOSSLESS: "CD-quality FLAC, 16-bit / 44.1 kHz",
-    MAX: "Hi-Res FLAC up to 24-bit / 192 kHz",
+    AUTO: "Adaptive quality",
+    LOW: "Data Saver • AAC",
+    HIGH: "High Quality • AAC",
+    LOSSLESS: "CD Quality • 16-bit FLAC",
+    MAX: "Studio Quality • 24-bit FLAC",
   },
   qobuz: {
-    AUTO: "Targets the best stream available for each track",
-    LOW: "Low-bitrate fallback stream",
-    HIGH: "AAC 320kbps",
-    LOSSLESS: "CD-quality FLAC, 16-bit / 44.1 kHz",
-    MAX: "Hi-Res FLAC up to 24-bit / 192 kHz",
+    AUTO: "Adaptive quality",
+    LOW: "Data Saver • AAC",
+    HIGH: "High Quality • AAC",
+    LOSSLESS: "CD Quality • 16-bit FLAC",
+    MAX: "Studio Quality • 24-bit FLAC",
   },
 };
 

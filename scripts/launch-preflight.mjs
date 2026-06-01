@@ -34,6 +34,11 @@ function checkFile(path) {
   return existsSync(abs);
 }
 
+function fileContains(path, text) {
+  const abs = resolve(root, path);
+  return existsSync(abs) && readFileSync(abs, "utf8").includes(text);
+}
+
 function checkEnvVar(name) {
   const runtimeValue = process.env[name];
   if (runtimeValue && String(runtimeValue).trim()) {
@@ -58,16 +63,26 @@ function printResult(label, ok, detail = "") {
 
 console.log("Knobb launch preflight\n");
 
-printResult("Knobb music core client", checkFile("src/lib/musicCore.ts"));
-printResult("Music API adapter", checkFile("src/lib/musicApi.ts"));
-printResult("Architecture doc", checkFile("docs/architecture.md"));
+printResult("Knobb music core client", checkFile("src/lib/api/musicCore.ts"));
+printResult("Music API adapter", checkFile("src/lib/api/musicApi.ts"));
+printResult("Qobuz catalog adapter", checkFile("src/lib/api/qobuzCatalogApi.ts"));
+printResult("Qobuz API reference", checkFile("docs/qobuz-api-reference.md"));
 printResult("Account deletion function", checkFile("supabase/functions/delete-account/index.ts"));
 printResult("Notifications migration", checkFile("supabase/migrations/20260304222000_notifications_backend.sql"));
 printResult("Sharing migration", checkFile("supabase/migrations/20260304224000_playlist_visibility_and_share_links.sql"));
 printResult("Listening pipeline migration", checkFile("supabase/migrations/20260304213000_listening_intelligence_pipeline.sql"));
 printResult("Observability migration", checkFile("supabase/migrations/20260304230000_observability_events.sql"));
-printResult("Legal pages", checkFile("src/pages/PrivacyPage.tsx") && checkFile("src/pages/TermsPage.tsx") && checkFile("src/pages/CookiesPage.tsx"));
-printResult("Netlify config", checkFile("netlify.toml") && checkFile("public/_redirects"));
+printResult(
+  "Legal pages",
+  checkFile("src/pages/legal/PrivacyPage.tsx")
+    && checkFile("src/pages/legal/TermsPage.tsx")
+    && checkFile("src/pages/legal/CookiesPage.tsx"),
+);
+printResult(
+  "Netlify redirects config",
+  checkFile("netlify.toml") && fileContains("netlify.toml", 'from = "/*"'),
+);
+printResult("Netlify headers source", checkFile("public/_headers"));
 
 const supabaseUrlEnv = checkEnvVar("VITE_SUPABASE_URL");
 printResult("VITE_SUPABASE_URL env", supabaseUrlEnv.ok, supabaseUrlEnv.source);
@@ -82,8 +97,7 @@ printResult(
       ? `${supabaseLegacyAnonKeyEnv.source} (legacy VITE_SUPABASE_ANON_KEY)`
       : "VITE_SUPABASE_PUBLISHABLE_KEY or VITE_SUPABASE_ANON_KEY",
 );
-printResult("Launch readiness doc", checkFile("docs/launch-readiness.md"));
-printResult("Reference integration doc", checkFile("docs/tidal-v2-integration.md"));
+printResult("GitHub README", checkFile("README.md"));
 
 const pkgPath = resolve(root, "package.json");
 if (existsSync(pkgPath)) {

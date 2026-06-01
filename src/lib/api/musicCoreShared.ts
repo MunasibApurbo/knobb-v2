@@ -1,6 +1,6 @@
-export const INSTANCE_STORAGE_KEY = "nobbb-music-instances-v12";
-export const API_PRIORITY_STORAGE_KEY = "nobbb-instance-priority-api-v2";
-export const STREAMING_PRIORITY_STORAGE_KEY = "nobbb-instance-priority-streaming-v2";
+export const INSTANCE_STORAGE_KEY = "nobbb-music-instances-v15";
+export const API_PRIORITY_STORAGE_KEY = "nobbb-instance-priority-api-v5";
+export const STREAMING_PRIORITY_STORAGE_KEY = "nobbb-instance-priority-streaming-v5";
 export const QOBUZ_PRIORITY_STORAGE_KEY = "nobbb-instance-priority-qobuz-v1";
 export const INSTANCE_CACHE_TTL_MS = 15 * 60 * 1000;
 export const TIDAL_V2_TOKEN = "txNoH4kkV41MfH25";
@@ -140,30 +140,61 @@ export const STREAMING_ENDPOINT_GIST_URL =
 
 export const API_INSTANCE_POOL = [
   "https://hifi.geeked.wtf",
+  "https://api.monochrome.tf",
+  "https://tidal.kinoplus.online",
   "https://eu-central.monochrome.tf",
   "https://us-west.monochrome.tf",
-  "https://api.monochrome.tf",
   "https://monochrome-api.samidy.com",
+  "https://katze.qqdl.site",
+  "https://wolf.qqdl.site",
   "https://maus.qqdl.site",
   "https://vogel.qqdl.site",
-  "https://katze.qqdl.site",
   "https://hund.qqdl.site",
-  "https://wolf.qqdl.site",
-  "https://tidal.kinoplus.online",
 ] as const;
 
 export const STREAMING_INSTANCE_POOL = [
   "https://hifi.geeked.wtf",
-  "https://maus.qqdl.site",
-  "https://vogel.qqdl.site",
-  "https://katze.qqdl.site",
   "https://hund.qqdl.site",
   "https://wolf.qqdl.site",
+  "https://vogel.qqdl.site",
+  "https://maus.qqdl.site",
+  "https://katze.qqdl.site",
 ] as const;
 
 export const QOBUZ_INSTANCE_POOL = [
   "https://qobuz.kennyy.com.br",
+  "https://qdl-api.monochrome.tf",
+  "https://mono.scavengerfurs.net",
 ] as const;
+
+export const API_FALLBACK_INSTANCE_VERSIONS: Record<string, string> = {
+  "https://hifi.geeked.wtf": "2.7",
+  "https://api.monochrome.tf": "2.5",
+  "https://tidal.kinoplus.online": "2.2",
+  "https://eu-central.monochrome.tf": "2.7",
+  "https://us-west.monochrome.tf": "2.7",
+  "https://monochrome-api.samidy.com": "2.3",
+  "https://katze.qqdl.site": "2.6",
+  "https://wolf.qqdl.site": "2.2",
+  "https://maus.qqdl.site": "2.6",
+  "https://vogel.qqdl.site": "2.6",
+  "https://hund.qqdl.site": "2.6",
+};
+
+export const STREAMING_FALLBACK_INSTANCE_VERSIONS: Record<string, string> = {
+  "https://hifi.geeked.wtf": "2.7",
+  "https://hund.qqdl.site": "2.6",
+  "https://wolf.qqdl.site": "2.6",
+  "https://vogel.qqdl.site": "2.6",
+  "https://maus.qqdl.site": "2.6",
+  "https://katze.qqdl.site": "2.6",
+};
+
+export const QOBUZ_FALLBACK_INSTANCE_VERSIONS: Record<string, string> = {
+  "https://qobuz.kennyy.com.br": "1.0",
+  "https://qdl-api.monochrome.tf": "1.0",
+  "https://mono.scavengerfurs.net": "1.0",
+};
 
 export function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));

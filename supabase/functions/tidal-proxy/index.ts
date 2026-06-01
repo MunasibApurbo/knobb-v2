@@ -1,25 +1,30 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const API_INSTANCES = [
-  "https://tidal-api.binimum.org",
-  "https://tidal.kinoplus.online",
-  "https://triton.squid.wtf",
+  "https://hifi.geeked.wtf",
+  "https://eu-central.monochrome.tf",
+  "https://us-west.monochrome.tf",
+  "https://api.monochrome.tf",
+  "https://monochrome-api.samidy.com",
   "https://wolf.qqdl.site",
   "https://maus.qqdl.site",
   "https://vogel.qqdl.site",
   "https://katze.qqdl.site",
   "https://hund.qqdl.site",
+  "https://tidal.kinoplus.online",
 ];
 
 const STREAMING_INSTANCES = [
-  "https://tidal-api.binimum.org",
-  "https://tidal.kinoplus.online",
-  "https://triton.squid.wtf",
-  "https://wolf.qqdl.site",
+  "https://hifi.geeked.wtf",
+  "https://eu-central.monochrome.tf",
+  "https://us-west.monochrome.tf",
+  "https://api.monochrome.tf",
+  "https://monochrome-api.samidy.com",
   "https://maus.qqdl.site",
   "https://vogel.qqdl.site",
   "https://katze.qqdl.site",
   "https://hund.qqdl.site",
+  "https://wolf.qqdl.site",
 ];
 
 const ALLOWED_ENDPOINTS = new Set([

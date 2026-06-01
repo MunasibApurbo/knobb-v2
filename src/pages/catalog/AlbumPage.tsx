@@ -4,6 +4,7 @@ import { Track } from "@/types/music";
 import { getTotalDuration, cn } from "@/lib/utils/utils";
 import { PANEL_SURFACE_CLASS } from "@/components/ui/surfaceStyles";
 import { filterAudioTracks, getAlbumWithTracks, searchAlbumTracksByName, getTidalImageUrl, tidalTrackToAppTrack, hexToHsl } from "@/lib/api/musicApi";
+import { getQobuzAlbumWithTracks, qobuzTrackToAppTrack, searchQobuzAlbums } from "@/lib/api/qobuzCatalogApi";
 import { usePlayer } from "@/contexts/PlayerContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSettings } from "@/contexts/SettingsContext";
@@ -45,7 +46,8 @@ export default function AlbumPage() {
   const urlTitle = searchParams.get("title") || "";
   const urlArtist = searchParams.get("artist") || "";
   const sharedTrackId = searchParams.get("trackId");
-  const tidalAlbumId = id ? parseInt(id.replace("tidal-", "")) : null;
+  const qobuzAlbumId = id?.startsWith("qobuz-") ? id.replace(/^qobuz-/, "") : null;
+  const tidalAlbumId = id && !qobuzAlbumId ? parseInt(id.replace("tidal-", "")) : null;
   const preloadedAlbumSnapshot = useMemo(
     () => getPreloadedAlbumSnapshot(location.pathname, Number.isFinite(tidalAlbumId) ? tidalAlbumId : null),
     [location.pathname, tidalAlbumId],
@@ -53,7 +55,7 @@ export default function AlbumPage() {
 
   const [tracks, setTracks] = useState<Track[]>(() => preloadedAlbumSnapshot?.tracks ?? []);
   const [albumInfo, setAlbumInfo] = useState<{
-    id?: number;
+    id?: number | string;
     title: string;
     artist: string;
     artistId?: number;
@@ -79,13 +81,24 @@ export default function AlbumPage() {
 
     return null;
   });
+  const resolvedNumericAlbumId = useMemo(() => {
+    if (tidalAlbumId) return tidalAlbumId;
+    if (typeof albumInfo?.id === "number") return albumInfo.id;
+    if (typeof albumInfo?.id === "string") {
+      const match = albumInfo.id.match(/^qobuz-(\d+)$/);
+      if (match) return parseInt(match[1], 10);
+      const directNum = parseInt(albumInfo.id.replace(/^(qobuz-|tidal-)/, ""), 10);
+      if (Number.isFinite(directNum) && !Number.isNaN(directNum)) return directNum;
+    }
+    return null;
+  }, [tidalAlbumId, albumInfo?.id]);
   const [error, setError] = useState(false);
-  const [loading, setLoading] = useState(() => !preloadedAlbumSnapshot);
+  const [loading, setLoading] = useState(() => !preloadedAlbumSnapshot || preloadedAlbumSnapshot.tracks.length === 0);
   const [isDownloading, setIsDownloading] = useState(false);
-  const fetchedRef = useRef<string>(preloadedAlbumSnapshot && id ? id : "");
+  const fetchedRef = useRef<string>(preloadedAlbumSnapshot && preloadedAlbumSnapshot.tracks.length > 0 && id ? id : "");
   const sharedTrackScrollRef = useRef<string | null>(null);
   const isCurrentAlbum = currentTrack ? tracks.some((track) => isSameTrack(currentTrack, track)) : false;
-  const albumIsSaved = tidalAlbumId ? isSaved(tidalAlbumId) : false;
+  const albumIsSaved = resolvedNumericAlbumId ? isSaved(resolvedNumericAlbumId) : false;
 
   usePageMetadata(albumInfo ? {
     title: `${albumInfo.title} | Listen on Knobb`,
@@ -111,13 +124,74 @@ export default function AlbumPage() {
   } : null);
 
   const loadAlbum = useCallback(() => {
-    if (!tidalAlbumId || !id) return;
+    if ((!tidalAlbumId && !qobuzAlbumId) || !id) return;
     fetchedRef.current = id;
     setLoading(true);
     setError(false);
 
     (async () => {
       try {
+        if (qobuzAlbumId) {
+          const resolveQobuzAlbumFromSearch = async () => {
+            const query = [urlArtist, urlTitle].filter(Boolean).join(" ").trim();
+            const matches = query ? await searchQobuzAlbums(query, 8).catch(() => []) : [];
+            const normalizedTitle = urlTitle.trim().toLowerCase();
+            const normalizedArtist = urlArtist.trim().toLowerCase();
+
+            return matches.find((candidate) =>
+              String(candidate.id) === qobuzAlbumId ||
+              String(candidate.sourceId) === qobuzAlbumId ||
+              (
+                normalizedTitle &&
+                candidate.title.trim().toLowerCase() === normalizedTitle &&
+                (
+                  !normalizedArtist ||
+                  candidate.artist?.name.toLowerCase() === normalizedArtist ||
+                  candidate.artists?.some((artist) => artist.name.toLowerCase() === normalizedArtist)
+                )
+              ),
+            );
+          };
+
+          const preResolvedAlbum = (urlTitle || urlArtist) ? await resolveQobuzAlbumFromSearch() : null;
+          let { album, tracks: albumTracks } = await getQobuzAlbumWithTracks(
+            preResolvedAlbum?.sourceId || preResolvedAlbum?.id || qobuzAlbumId,
+          );
+
+          if (albumTracks.length === 0 && !preResolvedAlbum && (urlTitle || urlArtist)) {
+            const matchedAlbum = await resolveQobuzAlbumFromSearch();
+
+            if (matchedAlbum) {
+              const fallbackResult = await getQobuzAlbumWithTracks(matchedAlbum.sourceId || matchedAlbum.id);
+              album = fallbackResult.album || matchedAlbum;
+              albumTracks = fallbackResult.tracks;
+            }
+          }
+          const appTracks = filterAudioTracks(albumTracks.map((track) => qobuzTrackToAppTrack(track)));
+          setTracks(appTracks);
+
+          const title = album?.title || urlTitle || appTracks[0]?.album || "Unknown Album";
+          const artist = album?.artists?.map((a) => a.name).join(", ")
+            || album?.artist?.name
+            || urlArtist
+            || appTracks[0]?.artist
+            || "Unknown";
+          const artistId = album?.artist?.id || appTracks[0]?.artistId;
+          const cover = album?.cover || appTracks[0]?.coverUrl || "/placeholder.svg";
+          const year = getReleaseYear(album?.releaseDate, appTracks[0]?.year) || null;
+
+          setAlbumInfo({
+            id: `qobuz-${album?.sourceId || qobuzAlbumId}`,
+            title,
+            artist,
+            artistId,
+            coverUrl: cover,
+            year,
+            canvasColor: appTracks[0]?.canvasColor || "220 70% 55%",
+          });
+          return;
+        }
+
         const { album, tracks: albumTracks } = await getAlbumWithTracks(tidalAlbumId);
 
         const knownTitle = album?.title || urlTitle;
@@ -159,7 +233,7 @@ export default function AlbumPage() {
         setLoading(false);
       }
     })();
-  }, [id, tidalAlbumId, urlArtist, urlTitle]);
+  }, [id, qobuzAlbumId, tidalAlbumId, urlArtist, urlTitle]);
 
   useEffect(() => {
     if (fetchedRef.current !== id) loadAlbum();
@@ -184,7 +258,7 @@ export default function AlbumPage() {
   }, []);
 
   const handleToggleSavedAlbum = useCallback(async () => {
-    if (!tidalAlbumId || !albumInfo) return;
+    if (!resolvedNumericAlbumId || !albumInfo) return;
     if (!user) {
       const from = `${window.location.pathname}${window.location.search}${window.location.hash}`;
       navigate("/auth", { state: { from } });
@@ -192,7 +266,7 @@ export default function AlbumPage() {
     }
 
     const success = await toggleSavedAlbum({
-      albumId: tidalAlbumId,
+      albumId: resolvedNumericAlbumId,
       albumTitle: albumInfo.title,
       albumArtist: albumInfo.artist,
       albumCoverUrl: albumInfo.coverUrl || tracks[0]?.coverUrl || null,
@@ -209,7 +283,7 @@ export default function AlbumPage() {
         ? `Removed ${albumInfo.title} from your library`
         : `Saved ${albumInfo.title} to your library`
     );
-  }, [albumInfo, albumIsSaved, navigate, tidalAlbumId, toggleSavedAlbum, tracks, user]);
+  }, [albumInfo, albumIsSaved, navigate, resolvedNumericAlbumId, toggleSavedAlbum, tracks, user]);
 
   const handleDownloadAlbum = useCallback(async () => {
     if (!albumInfo || tracks.length === 0 || isDownloading) return;
@@ -249,7 +323,7 @@ export default function AlbumPage() {
     !albumInfo
       ? null
       : {
-          id: `album:${tidalAlbumId ?? albumInfo.title}`,
+          id: `album:${resolvedNumericAlbumId ?? albumInfo.title}`,
           selectedCount: 0,
           selectAll: () => undefined,
           clearSelection: () => undefined,
@@ -281,7 +355,7 @@ export default function AlbumPage() {
     handleToggleSavedAlbum,
     isCurrentAlbum,
     play,
-    tidalAlbumId,
+    resolvedNumericAlbumId,
     togglePlay,
     tracks,
   ]);
@@ -370,7 +444,7 @@ export default function AlbumPage() {
               />
             </div>
           )}
-          meta={!loading && (
+          meta={(tracks.length > 0 || resolvedAlbumInfo.year !== null) && (
             <>
               <span className="detail-chip">
                 <span>Tracks</span>
@@ -439,11 +513,19 @@ export default function AlbumPage() {
           </Button>
         </DetailActionBar>
 
-        {loading ? (
-          <div className="flex flex-col items-center justify-center py-20 gap-4">
-            <RefreshCw className="w-8 h-8 text-[hsl(var(--player-waveform))] animate-spin" />
-            <p className="text-sm font-medium text-muted-foreground/60 animate-pulse">Fetching tracks...</p>
-          </div>
+        {loading && tracks.length === 0 ? (
+          <section className={cn("page-panel overflow-hidden border border-white/[0.04] p-3", PANEL_SURFACE_CLASS)}>
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-4 py-3 px-4 border-b border-white/[0.02]">
+                <div className="w-6 h-5 rounded bg-white/[0.04] animate-pulse flex items-center justify-center text-xs text-white/20">{i + 1}</div>
+                <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+                  <div className="h-4 rounded bg-white/[0.07] animate-pulse" style={{ width: `${55 + i * 5}%`, maxWidth: "260px" }} />
+                  <div className="h-3 rounded bg-white/[0.04] animate-pulse" style={{ width: `${35 + i * 3}%`, maxWidth: "140px" }} />
+                </div>
+                <div className="w-10 h-3.5 rounded bg-white/[0.04] animate-pulse shrink-0" />
+              </div>
+            ))}
+          </section>
         ) : tracks.length > 0 ? (
           <section className={cn("page-panel overflow-hidden border border-white/[0.04]", PANEL_SURFACE_CLASS)}>
             <VirtualizedTrackList

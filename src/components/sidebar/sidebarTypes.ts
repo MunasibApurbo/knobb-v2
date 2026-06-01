@@ -1,3 +1,5 @@
+import type { PlaylistRouteKind } from "@/lib/ui/mediaNavigation";
+
 export type FilterType = "all" | "playlists" | "albums" | "artists";
 export type LibrarySort = "recents" | "alphabetical";
 
@@ -11,7 +13,7 @@ export type SidebarLibraryItem = {
   albumId?: number;
   albumArtist?: string;
   playlistId?: string;
-  playlistKind?: "liked" | "tidal" | "user";
+  playlistKind?: PlaylistRouteKind;
   playlistShareToken?: string;
   createdAt: number;
   active: boolean;

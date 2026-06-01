@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { PageTransition } from "@/components/layout/PageTransition";
 import { motion } from "framer-motion";
 import { PlaylistShareDropdownButton } from "@/components/playlist/PlaylistShareDropdownButton";
-import { filterAudioTracks, getPlaylistWithTracks, getTidalImageUrl, tidalTrackToAppTrack } from "@/lib/api/musicApi";
+import { filterAudioTracks, getPlaylistWithTracks, getTidalImageUrl, qobuzTrackToAppTrack, tidalTrackToAppTrack } from "@/lib/api/musicApi";
 import { Track } from "@/types/music";
 import { toast } from "sonner";
 import { PlaylistLink } from "@/components/playlist/PlaylistLink";
@@ -32,7 +32,7 @@ import { isSameTrack } from "@/lib/track/trackIdentity";
 type PlaylistLocationState = {
   playlistInfo?: {
     title: string;
-    description: string;
+    description?: string;
     coverUrl: string;
   };
 };
@@ -47,7 +47,8 @@ export default function PlaylistPage() {
   const { downloadFormat } = useSettings();
   const { isFavoritePlaylist, toggleFavoritePlaylist } = useFavoritePlaylists();
   const location = useLocation();
-  const playlistId = id ? id.replace(/^tidal-/, "") : "";
+  const playlistSource = id?.startsWith("qobuz-") ? "qobuz" : "tidal";
+  const playlistId = id ? id.replace(/^(tidal|qobuz)-/, "") : "";
   const initialPlaylist = (location.state as PlaylistLocationState | null)?.playlistInfo;
 
   const [playlist, setPlaylist] = useState<{
@@ -87,8 +88,8 @@ export default function PlaylistPage() {
     setError(false);
 
     try {
-      const cleanId = id.replace(/^tidal-/, "");
-      const { playlist: playlistInfo, tracks: loadedTracks } = await getPlaylistWithTracks(cleanId);
+      const isQobuz = playlistSource === "qobuz";
+      const { playlist: playlistInfo, tracks: loadedTracks } = await getPlaylistWithTracks(id);
 
       if (!playlistInfo) {
         setError(true);
@@ -98,21 +99,31 @@ export default function PlaylistPage() {
       setPlaylist({
         title: playlistInfo.title,
         description: playlistInfo.description || "",
-        coverUrl: getTidalImageUrl(playlistInfo.squareImage || playlistInfo.image || "", "750x750"),
+        coverUrl: isQobuz
+          ? (playlistInfo.squareImage || playlistInfo.image || "/placeholder.svg")
+          : getTidalImageUrl(playlistInfo.squareImage || playlistInfo.image || "", "750x750"),
       });
 
       const appTracks = filterAudioTracks(
-        loadedTracks.map((track, index) => ({
-          ...tidalTrackToAppTrack(track),
-          id: `tidal-${track.id}-${index}`,
-        })),
+        loadedTracks.map((track, index) => {
+          if (isQobuz) {
+            return {
+              ...qobuzTrackToAppTrack(track),
+              id: `qobuz-${track.id}-${index}`,
+            };
+          }
+          return {
+            ...tidalTrackToAppTrack(track),
+            id: `tidal-${track.id}-${index}`,
+          };
+        }),
       );
       setTracks(appTracks);
     } catch (e) {
       console.error("Failed to load playlist:", e);
       setError(true);
     }
-  }, [id]);
+  }, [id, playlistSource]);
 
   useEffect(() => {
     if (!id || fetchedRef.current === id) return;
@@ -149,9 +160,9 @@ export default function PlaylistPage() {
       return;
     }
 
-    const currentlyFavorite = isFavoritePlaylist(playlistId, "tidal");
+    const currentlyFavorite = isFavoritePlaylist(playlistId, playlistSource);
     const success = await toggleFavoritePlaylist({
-      source: "tidal",
+      source: playlistSource,
       playlistId,
       playlistTitle: playlist.title,
       playlistCoverUrl: playlist.coverUrl || null,
@@ -199,7 +210,7 @@ export default function PlaylistPage() {
     toast.error(`Failed to download ${resolvedPlaylist.title}`);
   };
 
-  const isSavedPlaylist = playlistId ? isFavoritePlaylist(playlistId, "tidal") : false;
+  const isSavedPlaylist = playlistId ? isFavoritePlaylist(playlistId, playlistSource) : false;
   const openFullPlaylist = () => {
     const url = new URL(window.location.href);
     url.searchParams.delete("embed");
@@ -277,7 +288,7 @@ export default function PlaylistPage() {
               title={resolvedPlaylist.title}
               playlistId={playlistId}
               coverUrl={resolvedPlaylist.coverUrl}
-              kind="tidal"
+              kind={playlistSource}
               tracks={tracks}
             >
               {artwork}
@@ -350,7 +361,7 @@ export default function PlaylistPage() {
           </Button>
           <PlaylistShareDropdownButton
             title={resolvedPlaylist.title}
-            kind="tidal"
+            kind={playlistSource}
             playlistId={playlistId}
             className={DETAIL_ACTION_BUTTON_CLASS}
           />

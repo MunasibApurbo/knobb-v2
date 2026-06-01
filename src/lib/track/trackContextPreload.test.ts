@@ -40,7 +40,7 @@ vi.mock("@/lib/utils/lyricsPanelData", () => ({
 function createTrack(overrides: Partial<Track> = {}): Track {
   return {
     id: "track-1",
-    source: "tidal",
+    source: "qobuz",
     title: "Getting Older",
     artist: "Billie Eilish",
     artistId: 33,
@@ -89,7 +89,7 @@ describe("trackContextPreload", () => {
     expect(preloadRouteModuleMock).toHaveBeenCalled();
     expect(getPreloadedAlbumSnapshot(undefined, 123)).toEqual({
       albumId: 123,
-      path: "/album/tidal-123",
+      path: "/album/qobuz-123",
       albumInfo: {
         id: 123,
         title: "Happier Than Ever",

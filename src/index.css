@@ -336,6 +336,20 @@ html.lenis .content-visibility-list {
     @apply transition-colors duration-200;
   }
 
+  .auth-field-control:-webkit-autofill,
+  .auth-field-control:-webkit-autofill:hover,
+  .auth-field-control:-webkit-autofill:focus,
+  .auth-field-control:-webkit-autofill:active {
+    border-color: hsl(var(--border) / 0.3);
+    box-shadow: 0 0 0 1000px hsl(var(--card)) inset;
+    caret-color: hsl(var(--foreground));
+    -webkit-text-fill-color: hsl(var(--foreground));
+    transition:
+      background-color 9999s ease-out,
+      color 9999s ease-out,
+      border-color 200ms ease;
+  }
+
   :root {
     --app-scrollbar-size: 10px;
     --app-scrollbar-track: hsl(0 0% 100% / 0.04);
@@ -521,6 +535,23 @@ html.lenis .content-visibility-list {
       0 26px 72px hsl(0 0% 0% / 0.3),
       inset 0 1px 0 hsl(0 0% 100% / 0.14),
       inset 0 -1px 0 hsl(0 0% 0% / 0.22) !important;
+  }
+
+  .artist-biography-dialog.website-overlay-surface {
+    background: hsl(0 0% 5% / 0.42) !important;
+    background-image: none !important;
+    backdrop-filter: blur(28px) saturate(145%);
+    -webkit-backdrop-filter: blur(28px) saturate(145%);
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / 0.16),
+      inset 0 -1px 0 hsl(0 0% 0% / 0.22),
+      0 24px 56px hsl(0 0% 0% / 0.28),
+      0 50px 120px hsl(0 0% 0% / 0.34) !important;
+  }
+
+  .artist-biography-dialog [data-dialog-close] {
+    right: 2rem;
+    top: 1.25rem;
   }
 
   .playlist-create-dialog {
@@ -1003,7 +1034,7 @@ html.lenis .content-visibility-list {
   }
 
   .sidebar-shell-artwork {
-    background: #000;
+    background: transparent !important;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -2202,6 +2233,10 @@ html.lenis .content-visibility-list {
     border: 0 !important;
   }
 
+  .section-card-grid {
+    gap: clamp(12px, calc(12px * var(--app-ui-scale)), 18px) !important;
+  }
+
   .home-section-carousel-frame {
     position: relative;
     z-index: 0;
@@ -2215,6 +2250,11 @@ html.lenis .content-visibility-list {
     cursor: default;
   }
 
+  .home-section-carousel-frame.is-dragging .media-card-hover-control {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
   .home-section-carousel-frame.is-touch-scroll {
     overflow-x: auto;
     overflow-y: hidden;
@@ -2222,7 +2262,6 @@ html.lenis .content-visibility-list {
     user-select: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
-    scroll-snap-type: x mandatory;
     overscroll-behavior-x: contain;
     touch-action: pan-x pan-y pinch-zoom;
   }
@@ -2267,10 +2306,7 @@ html.lenis .content-visibility-list {
     height: 100%;
   }
 
-  .home-section-carousel-page.is-touch-scroll {
-    scroll-snap-align: start;
-    scroll-snap-stop: always;
-  }
+
 
   .home-page-surface .home-section-carousel-page {
     align-items: start;
@@ -2285,6 +2321,14 @@ html.lenis .content-visibility-list {
     justify-content: center;
     gap: 0.45rem;
     padding-top: 0.65rem;
+  }
+
+  .home-section-carousel-frame.is-touch-scroll .carousel-dots {
+    position: sticky;
+    left: 0;
+    width: 100%;
+    min-width: 100%;
+    z-index: 1;
   }
 
   .carousel-dot {
@@ -2352,6 +2396,7 @@ html.lenis .content-visibility-list {
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
     margin: 0;
+    margin-bottom: -1px;
   }
 
   .media-card-depth-layer {
@@ -3104,11 +3149,7 @@ html.lenis .content-visibility-list {
   }
 
   .detail-hero::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(180deg, transparent 0%, hsl(0 0% 0% / 0.24) 100%);
-    pointer-events: none;
+    display: none;
   }
   .detail-hero-overlay {
     background: transparent;
@@ -3222,7 +3263,6 @@ html.lenis .content-visibility-list {
 
   .detail-action-bar {
     overflow: hidden;
-    border-radius: 0 0 var(--panel-radius) var(--panel-radius);
   }
 
   .detail-action-bar > * {
@@ -3301,7 +3341,8 @@ html.lenis .content-visibility-list {
   .right-panel-menu-button svg,
   .right-panel-compact-icon,
   .sidebar-rail-button svg,
-  .sidebar-collapsed-tile svg {
+  .sidebar-collapsed-tile svg,
+  .sidebar-control svg {
     flex-shrink: 0;
     vector-effect: non-scaling-stroke;
     shape-rendering: geometricPrecision;
@@ -3313,14 +3354,16 @@ html.lenis .content-visibility-list {
   .right-panel-menu-button svg,
   .right-panel-compact-icon,
   .sidebar-rail-button svg,
-  .sidebar-collapsed-tile svg {
+  .sidebar-collapsed-tile svg,
+  .sidebar-control svg {
     width: 20px !important;
     height: 20px !important;
     stroke-width: 2.2;
   }
 
   .right-panel-control,
-  .right-panel-menu-button {
+  .right-panel-menu-button,
+  .sidebar-control {
     background: hsl(0 0% 100% / 0.035);
     color: hsl(0 0% 100% / 0.76);
     transition:
@@ -3452,7 +3495,9 @@ html.lenis .content-visibility-list {
   .right-panel-control:hover,
   .right-panel-control:focus-visible,
   .right-panel-menu-button:hover,
-  .right-panel-menu-button:focus-visible {
+  .right-panel-menu-button:focus-visible,
+  .sidebar-control:hover,
+  .sidebar-control:focus-visible {
     background: hsl(0 0% 100% / 0.08) !important;
     color: hsl(0 0% 100%) !important;
     transform: translateY(-1px);
@@ -3490,7 +3535,8 @@ html.lenis .content-visibility-list {
     [data-website-mode="edgy"] .right-panel-artwork,
     [data-website-mode="edgy"] .right-panel-row,
     [data-website-mode="edgy"] .right-panel-control,
-    [data-website-mode="edgy"] .right-panel-menu-button {
+    [data-website-mode="edgy"] .right-panel-menu-button,
+    [data-website-mode="edgy"] .sidebar-control {
       border-radius: 0 !important;
     }
 
@@ -3508,7 +3554,8 @@ html.lenis .content-visibility-list {
     [data-website-mode="edgy"] .right-panel-compact-icon,
     [data-website-mode="edgy"] .player-chrome-utility svg,
     [data-website-mode="edgy"] .sidebar-rail-button svg,
-    [data-website-mode="edgy"] .media-card-hover-control svg {
+    [data-website-mode="edgy"] .media-card-hover-control svg,
+    [data-website-mode="edgy"] .sidebar-control svg {
       flex-shrink: 0;
       vector-effect: non-scaling-stroke;
       shape-rendering: geometricPrecision;
@@ -3522,7 +3569,8 @@ html.lenis .content-visibility-list {
   [data-website-mode="edgy"] .right-panel-compact-icon,
   [data-website-mode="edgy"] .player-chrome-utility svg,
   [data-website-mode="edgy"] .sidebar-rail-button svg,
-  [data-website-mode="edgy"] .media-card-hover-control svg {
+  [data-website-mode="edgy"] .media-card-hover-control svg,
+  [data-website-mode="edgy"] .sidebar-control svg {
       width: 20px !important;
       height: 20px !important;
       stroke-width: 2.35;
@@ -3533,7 +3581,6 @@ html.lenis .content-visibility-list {
     }
   }
 
-  [data-website-mode="edgy"] .detail-action-bar,
   [data-website-mode="edgy"] .detail-chip {
     border-radius: 0 !important;
   }
@@ -3548,10 +3595,6 @@ html.lenis .content-visibility-list {
   [data-website-mode="edgy"] .website-panel-surface,
   [data-website-mode="edgy"] .settings-section-surface {
     border-radius: 0 !important;
-  }
-
-  [data-website-mode="edgy"] .detail-action-bar {
-    background: hsl(0 0% 0%) !important;
   }
 
   [data-website-mode="edgy"] .detail-action-button {
@@ -3768,15 +3811,13 @@ html.lenis .content-visibility-list {
   [data-website-mode="roundish"] .home-hero-panel,
   [data-website-mode="roundish"] .website-mode-grid-frame,
   [data-website-mode="roundish"] .detail-hero,
-  [data-website-mode="roundish"] .detail-action-bar,
   [data-website-mode="roundish"] .bottom-player-shell {
     overflow: hidden;
     border-color: hsl(0 0% 100% / 0.09);
   }
 
   [data-website-mode="roundish"] .home-hero-panel,
-  [data-website-mode="roundish"] .website-mode-grid-frame,
-  [data-website-mode="roundish"] .detail-action-bar {
+  [data-website-mode="roundish"] .website-mode-grid-frame {
     border-radius: calc(var(--panel-radius) + 8px);
     background: hsl(0 0% 100% / 0.02);
   }
@@ -3795,19 +3836,12 @@ html.lenis .content-visibility-list {
   }
 
   [data-website-mode="roundish"] .home-hero-cta,
-  [data-website-mode="roundish"] .detail-action-button,
   [data-website-mode="roundish"] .bottom-player-control,
   [data-website-mode="roundish"] .right-panel-control,
   [data-website-mode="roundish"] .right-panel-menu-button,
-  [data-website-mode="roundish"] .sidebar-rail-button {
+  [data-website-mode="roundish"] .sidebar-rail-button,
+  [data-website-mode="roundish"] .sidebar-control {
     border-radius: calc(var(--control-radius) + 8px) !important;
-  }
-
-  [data-website-mode="roundish"] .detail-action-button {
-    margin: 4px;
-    min-height: calc(3.5rem - 8px);
-    background-color: hsl(0 0% 100% / 0.018);
-    box-shadow: none;
   }
 
   [data-website-mode="roundish"] .detail-hero {
@@ -4491,6 +4525,19 @@ html.lenis .content-visibility-list {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.sidebar-shell-artwork-wash {
+  top: -26%;
+  left: -26%;
+  width: 152%;
+  height: 152%;
+  opacity: 0.94;
+  filter: blur(30px) saturate(1.16) brightness(0.72);
+}
+
+.sidebar-shell-artwork-wash::after {
+  background: linear-gradient(180deg, hsl(0 0% 0% / 0.14), hsl(0 0% 0% / 0.48));
 }
 
 .right-panel-shell-artwork-wash {

@@ -2,6 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AudioEngine } from "@/lib/audio/audioEngine";
 
+const dashJsMocks = vi.hoisted(() => ({
+  create: vi.fn(),
+}));
+
+vi.mock("dashjs", () => ({
+  MediaPlayer: () => ({
+    create: dashJsMocks.create,
+  }),
+}));
+
 class FakeAudio extends EventTarget {
   crossOrigin = "";
   preload = "";
@@ -110,6 +120,20 @@ class FakeAudioContext {
 }
 
 describe("AudioEngine", () => {
+  function createDashPlayerMock() {
+    return {
+      attachSource: vi.fn(),
+      getBitrateInfoListFor: vi.fn(),
+      initialize: vi.fn(),
+      reset: vi.fn(),
+      seek: vi.fn(),
+      setAutoSwitchQualityFor: vi.fn(),
+      setPlaybackRate: vi.fn(),
+      setQualityFor: vi.fn(),
+      updateSettings: vi.fn(),
+    };
+  }
+
   function mockNavigatorPlatform(platform: string, userAgent: string, maxTouchPoints: number) {
     Object.defineProperty(window.navigator, "platform", {
       configurable: true,
@@ -128,6 +152,8 @@ describe("AudioEngine", () => {
   beforeEach(() => {
     vi.stubGlobal("Audio", FakeAudio as unknown as typeof Audio);
     vi.stubGlobal("AudioContext", FakeAudioContext as unknown as typeof AudioContext);
+    dashJsMocks.create.mockReset();
+    dashJsMocks.create.mockImplementation(() => createDashPlayerMock());
     mockNavigatorPlatform("MacIntel", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", 0);
 
     const originalCreateElement = document.createElement.bind(document);
@@ -337,11 +363,175 @@ describe("AudioEngine", () => {
       expect(fadeInGain?.cancelScheduledValues).toHaveBeenCalledWith(0);
       expect(fadeOutCurve).toBeInstanceOf(Float32Array);
       expect(fadeInCurve).toBeInstanceOf(Float32Array);
-      expect(fadeOutCurve?.length).toBeGreaterThan(100);
-      expect(fadeInCurve?.length).toBeGreaterThan(100);
+      if (!fadeOutCurve || !fadeInCurve) {
+        throw new Error("Expected crossfade curves to be scheduled");
+      }
+      expect(fadeOutCurve.length).toBeGreaterThan(100);
+      expect(fadeInCurve.length).toBeGreaterThan(100);
+      expect(fadeOutCurve[1]).toBeGreaterThan(0.999);
+      expect(fadeInCurve[1]).toBeLessThan(0.0001);
+      expect(fadeOutCurve[Math.floor((fadeOutCurve.length - 1) / 2)]).toBeGreaterThan(0.7);
+      expect(fadeOutCurve[Math.floor((fadeOutCurve.length - 1) / 2)]).toBeLessThan(0.72);
+      expect(fadeInCurve[Math.floor((fadeInCurve.length - 1) / 2)]).toBeGreaterThan(0.7 * expectedPeakGain);
+      expect(fadeInCurve[Math.floor((fadeInCurve.length - 1) / 2)]).toBeLessThan(0.72 * expectedPeakGain);
+      expect(fadeOutCurve[fadeOutCurve.length - 2]).toBeLessThan(0.0001);
+      expect(fadeInCurve[fadeInCurve.length - 2]).toBeGreaterThan(0.999 * expectedPeakGain);
       expect(fadeOutGain?.setValueAtTime).toHaveBeenLastCalledWith(0, 2);
       expect(fadeInGain?.setValueAtTime).toHaveBeenLastCalledWith(expectedPeakGain, 2);
     } finally {
+      engine?.destroy();
+    }
+  });
+
+  it("triggers crossfade from track duration metadata when media duration is unavailable", async () => {
+    const engine = new AudioEngine();
+    const onCrossfade = vi.fn();
+
+    engine.on("crossfade", onCrossfade);
+    engine.setCrossfadeDuration(4);
+    await engine.load({
+      duration: 180,
+      url: "https://example.com/current-track.mp3",
+      type: "direct",
+      mediaElementKind: "audio",
+    });
+
+    const primary = (engine as unknown as { audio: FakeAudio }).audio;
+    primary.duration = Number.NaN;
+    primary.currentTime = 176.25;
+    primary.paused = false;
+
+    (engine as unknown as { checkCrossfade: () => void }).checkCrossfade();
+
+    expect(onCrossfade).toHaveBeenCalledTimes(1);
+  });
+
+  it("fades the current Web Audio track from its replay-gain target even when the AudioParam value is stale", async () => {
+    let engine: AudioEngine | null = null;
+
+    try {
+      engine = new AudioEngine();
+      const currentReplayGain = -6;
+      const currentPeak = 1;
+
+      await engine.load(
+        { url: "https://example.com/current-track.mp3", type: "direct", mediaElementKind: "audio" },
+        currentReplayGain,
+        currentPeak,
+      );
+
+      const internals = engine as unknown as {
+        audio: FakeAudio;
+        audioContext: FakeAudioContext | null;
+        analyser: ReturnType<FakeAudioContext["createAnalyser"]> | null;
+        gainNode: ReturnType<typeof createGainNode> | null;
+        masterGain: ReturnType<typeof createGainNode> | null;
+        source: { connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> } | null;
+        connected: boolean;
+        crossfadeAudio: FakeAudio | null;
+      };
+
+      internals.audio.paused = false;
+      internals.audioContext = new FakeAudioContext();
+      internals.analyser = internals.audioContext.createAnalyser();
+      internals.gainNode = createGainNode();
+      internals.gainNode.gain.value = 0;
+      internals.masterGain = createGainNode();
+      internals.source = { connect: vi.fn(), disconnect: vi.fn() };
+      internals.connected = true;
+      engine.setCrossfadeDuration(2);
+
+      const crossfadePromise = engine.crossfadeInto(
+        { url: "https://example.com/next-track.mp3", type: "direct", mediaElementKind: "audio" },
+        0,
+        1,
+      );
+
+      internals.crossfadeAudio?.dispatchEvent(new Event("canplay"));
+      await crossfadePromise;
+
+      const fadeOutCurve = internals.gainNode.gain.setValueCurveAtTime.mock.calls[0]?.[0] as Float32Array | undefined;
+      const expectedCurrentGain = Math.pow(10, currentReplayGain / 20);
+
+      expect(fadeOutCurve).toBeInstanceOf(Float32Array);
+      expect(fadeOutCurve?.[0]).toBeCloseTo(expectedCurrentGain, 5);
+      expect(internals.gainNode.gain.setValueAtTime).toHaveBeenCalledWith(expectedCurrentGain, 0);
+    } finally {
+      engine?.destroy();
+    }
+  });
+
+  it("crossfades DASH streams instead of falling back to an abrupt load", async () => {
+    vi.useFakeTimers();
+    let engine: AudioEngine | null = null;
+
+    try {
+      engine = new AudioEngine();
+
+      await engine.load({ url: "https://example.com/current-track.mp3", type: "direct", mediaElementKind: "audio" });
+
+      const internals = engine as unknown as {
+        audio: FakeAudio;
+        audioContext: FakeAudioContext | null;
+        analyser: ReturnType<FakeAudioContext["createAnalyser"]> | null;
+        gainNode: ReturnType<typeof createGainNode> | null;
+        masterGain: ReturnType<typeof createGainNode> | null;
+        source: { connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> } | null;
+        connected: boolean;
+        crossfadeAudio: FakeAudio | null;
+        dashPlayer: ReturnType<typeof createDashPlayerMock> | null;
+        dashSourceUrl: string | null;
+        sourceVideoQualityPreference: "1080p" | null;
+      };
+
+      internals.audio.paused = false;
+      internals.audioContext = new FakeAudioContext();
+      internals.analyser = internals.audioContext.createAnalyser();
+      internals.gainNode = createGainNode();
+      internals.masterGain = createGainNode();
+      internals.source = { connect: vi.fn(), disconnect: vi.fn() };
+      internals.connected = true;
+      engine.setCrossfadeDuration(1);
+
+      const loadSpy = vi.spyOn(engine, "load");
+      const dashPlayer = createDashPlayerMock();
+      dashPlayer.getBitrateInfoListFor.mockReturnValue([
+        { bitrate: 800_000, height: 480, qualityIndex: 0 },
+        { bitrate: 2_500_000, height: 720, qualityIndex: 1 },
+        { bitrate: 5_000_000, height: 1080, qualityIndex: 2 },
+      ]);
+      dashJsMocks.create.mockReturnValueOnce(dashPlayer);
+
+      const crossfadePromise = engine.crossfadeInto(
+        {
+          url: "blob:https://example.com/dash-manifest",
+          type: "dash",
+          mediaElementKind: "audio",
+          duration: 210,
+          videoQualityPreference: "1080p",
+        },
+        0,
+        1,
+      );
+
+      await vi.waitFor(() => {
+        expect(dashPlayer.initialize).toHaveBeenCalledWith(internals.crossfadeAudio, "blob:https://example.com/dash-manifest", false);
+      });
+
+      internals.crossfadeAudio?.dispatchEvent(new Event("canplay"));
+      await crossfadePromise;
+
+      expect(loadSpy).not.toHaveBeenCalled();
+      expect(internals.gainNode?.gain.setValueCurveAtTime).toHaveBeenCalled();
+      expect(dashPlayer.setQualityFor).toHaveBeenCalledWith("video", 2, true);
+
+      await vi.advanceTimersByTimeAsync(1100);
+
+      expect(internals.dashPlayer).toBe(dashPlayer);
+      expect(internals.dashSourceUrl).toBe("blob:https://example.com/dash-manifest");
+      expect(internals.sourceVideoQualityPreference).toBe("1080p");
+    } finally {
+      vi.useRealTimers();
       engine?.destroy();
     }
   });
@@ -780,7 +970,7 @@ describe("AudioEngine", () => {
       });
 
       const primary = (engine as unknown as { audio: FakeAudio }).audio;
-      primary.volume = 0.8;
+      engine.setVolume(0.8);
       primary.paused = false;
 
       const crossfadePromise = engine.crossfadeInto({
@@ -850,7 +1040,7 @@ describe("AudioEngine", () => {
       });
 
       const primary = (engine as unknown as { audio: FakeAudio }).audio;
-      primary.volume = 0.8;
+      engine.setVolume(0.8);
       primary.paused = false;
 
       const crossfadePromise = engine.crossfadeInto({
@@ -938,7 +1128,7 @@ describe("AudioEngine", () => {
       });
 
       const primary = (engine as unknown as { audio: FakeAudio }).audio;
-      primary.volume = 0.8;
+      engine.setVolume(0.8);
       primary.paused = false;
 
       const crossfadePromise = engine.crossfadeInto({
@@ -953,7 +1143,12 @@ describe("AudioEngine", () => {
 
       internals.crossfadeAudio?.dispatchEvent(new Event("canplay"));
       await Promise.resolve();
-      await vi.advanceTimersByTimeAsync(560);
+      await vi.advanceTimersByTimeAsync(64);
+
+      expect(primary.volume).toBeGreaterThan(0.79);
+      expect(internals.crossfadeAudio?.volume ?? 1).toBeLessThan(0.01);
+
+      await vi.advanceTimersByTimeAsync(496);
 
       expect(primary.volume).toBeGreaterThan(0.5);
       expect(primary.volume).toBeLessThan(0.62);
@@ -962,6 +1157,80 @@ describe("AudioEngine", () => {
 
       await vi.advanceTimersByTimeAsync(700);
       await crossfadePromise;
+    } finally {
+      vi.useRealTimers();
+      Object.defineProperty(navigator, "userAgent", {
+        configurable: true,
+        value: originalUserAgent,
+      });
+      Object.defineProperty(navigator, "platform", {
+        configurable: true,
+        value: originalPlatform,
+      });
+      Object.defineProperty(navigator, "maxTouchPoints", {
+        configurable: true,
+        value: originalMaxTouchPoints,
+      });
+    }
+  });
+
+  it("keeps volume changes proportional during Apple-touch media-element crossfades", async () => {
+    const originalUserAgent = navigator.userAgent;
+    const originalPlatform = navigator.platform;
+    const originalMaxTouchPoints = navigator.maxTouchPoints;
+
+    Object.defineProperty(navigator, "userAgent", {
+      configurable: true,
+      value: "Mozilla/5.0 (iPad; CPU OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Mobile/15E148 Safari/604.1",
+    });
+    Object.defineProperty(navigator, "platform", {
+      configurable: true,
+      value: "iPad",
+    });
+    Object.defineProperty(navigator, "maxTouchPoints", {
+      configurable: true,
+      value: 5,
+    });
+
+    vi.useFakeTimers();
+
+    try {
+      const engine = new AudioEngine();
+      engine.setCrossfadeDuration(1);
+      engine.setVolume(0.8);
+      await engine.load({
+        url: "https://example.com/audio/current.m4a",
+        type: "direct",
+        mediaElementKind: "audio",
+      });
+
+      const primary = (engine as unknown as { audio: FakeAudio }).audio;
+      primary.paused = false;
+
+      const crossfadePromise = engine.crossfadeInto({
+        url: "https://example.com/audio/next.m4a",
+        type: "direct",
+        mediaElementKind: "audio",
+      });
+
+      const internals = engine as unknown as {
+        audio: FakeAudio;
+        crossfadeAudio: FakeAudio | null;
+      };
+
+      internals.crossfadeAudio?.dispatchEvent(new Event("canplay"));
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(560);
+
+      engine.setVolume(0.4);
+
+      expect(primary.volume).toBeLessThanOrEqual(0.4);
+      expect(internals.crossfadeAudio?.volume ?? 1).toBeLessThanOrEqual(0.4);
+
+      await vi.advanceTimersByTimeAsync(700);
+      await crossfadePromise;
+
+      expect(internals.audio.volume).toBe(0.4);
     } finally {
       vi.useRealTimers();
       Object.defineProperty(navigator, "userAgent", {
@@ -1358,6 +1627,16 @@ describe("AudioEngine", () => {
     await expect(engine.play()).rejects.toThrow(
       "NotAllowedError: play() failed because the user didn't interact with the document first.",
     );
+  });
+
+  it("keeps the configured output volume when loading a new source without an active crossfade", async () => {
+    const engine = new AudioEngine();
+
+    engine.setVolume(0.35);
+    await engine.load({ url: "https://example.com/first-track.mp3", type: "direct" });
+    await engine.load({ url: "https://example.com/second-track.mp3", type: "direct" });
+
+    expect((engine as unknown as { audio: FakeAudio }).audio.volume).toBe(0.35);
   });
 
   it("aborts an active crossfade before loading a replacement source", async () => {

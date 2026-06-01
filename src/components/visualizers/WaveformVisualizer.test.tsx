@@ -48,6 +48,9 @@ describe("WaveformVisualizer", () => {
       value: () => ({
         clearRect: vi.fn(),
         fillRect,
+        beginPath: vi.fn(),
+        roundRect: vi.fn(),
+        fill: vi.fn(),
         setTransform: vi.fn(),
         fillStyle: "",
         shadowBlur: 0,

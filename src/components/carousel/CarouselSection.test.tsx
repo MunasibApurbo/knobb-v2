@@ -44,6 +44,32 @@ describe("CarouselSection", () => {
     expect(track).not.toHaveAttribute("data-motion-animate");
   });
 
+  it("renders every item in an expanded grid without carousel dots", () => {
+    const carousel = createCarouselApi();
+    carousel.getPageCount = () => 3;
+
+    const { container } = render(
+      <CarouselSection
+        items={["one", "two", "three", "four", "five", "six"]}
+        sectionKey="albums"
+        carousel={carousel}
+        expanded
+        renderItem={(item) => <div key={item}>{item}</div>}
+      />,
+    );
+
+    const frame = container.querySelector(".home-section-carousel-frame");
+    const track = container.querySelector(".home-section-carousel-track");
+
+    expect(frame).toHaveClass("is-expanded");
+    expect(frame).toHaveAttribute("data-expanded", "true");
+    expect(frame).not.toHaveAttribute("data-touch-scroll");
+    expect(track).toHaveClass("is-expanded");
+    expect(track).toHaveStyle({ display: "grid", transform: "none" });
+    expect(screen.getByText("six")).toBeInTheDocument();
+    expect(container.querySelector(".carousel-dots")).toBeNull();
+  });
+
   it("keeps touch-capable shelves on the clipped carousel layout", () => {
     const originalMatchMedia = window.matchMedia;
     const originalMaxTouchPoints = navigator.maxTouchPoints;
@@ -225,6 +251,10 @@ describe("CarouselSection", () => {
       configurable: true,
       value: 320,
     });
+    Object.defineProperty(frame!, "scrollWidth", {
+      configurable: true,
+      value: 960,
+    });
     Object.defineProperty(frame!, "scrollLeft", {
       configurable: true,
       writable: true,
@@ -234,7 +264,7 @@ describe("CarouselSection", () => {
     fireEvent.scroll(frame!);
     vi.advanceTimersByTime(100);
 
-    expect(carousel.setSectionPage).toHaveBeenCalledWith("videos", 6, 1);
+    expect(carousel.setSectionPage).toHaveBeenCalledWith("videos", 6, 1, true);
 
     vi.useRealTimers();
   });
@@ -398,12 +428,20 @@ describe("CarouselSection", () => {
       configurable: true,
       value: 320,
     });
+    Object.defineProperty(frame!, "scrollWidth", {
+      configurable: true,
+      value: 960,
+    });
     Object.defineProperty(frame!, "scrollLeft", {
       configurable: true,
       writable: true,
       value: 0,
     });
     Object.defineProperty(frame!, "scrollTo", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    Object.defineProperty(frame!, "scrollBy", {
       configurable: true,
       value: vi.fn(),
     });

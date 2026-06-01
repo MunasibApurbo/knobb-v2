@@ -49,7 +49,10 @@ const DialogContent = React.forwardRef<
             {...props}
           >
             {children}
-            <DialogPrimitive.Close className="group absolute right-4 top-4 z-[92] flex h-10 w-10 items-center justify-center rounded-full text-white/50 transition-all hover:bg-white/10 hover:text-white active:scale-90">
+            <DialogPrimitive.Close
+              data-dialog-close
+              className="group absolute right-4 top-4 z-[92] flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-white/78 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-all hover:bg-white/12 hover:text-white active:scale-90"
+            >
               <X className="h-5 w-5 transform transition-transform duration-300 group-hover:rotate-90" />
               <span className="sr-only">Close</span>
             </DialogPrimitive.Close>

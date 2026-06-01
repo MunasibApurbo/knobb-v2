@@ -21,7 +21,7 @@ import {
   validateProfileBannerFile,
   validateProfileBannerUploadBlob,
 } from "@/lib/profile/profileBannerUpload";
-import getCroppedImg from "@/utils/cropImage";
+import getCroppedImg from "@/lib/utils/cropImage";
 
 type ProfileRecord = Pick<Tables<"profiles">, "display_name" | "avatar_url">;
 type ProfilePatch = Pick<TablesInsert<"profiles">, "display_name" | "avatar_url">;

@@ -113,7 +113,13 @@ vi.mock("@/lib/ui/toast", () => ({
 vi.mock("@/lib/utils/runtimeModules", () => ({
   getSupabaseClient: runtimeModuleMocks.getSupabaseClient,
   loadAudioEngineModule: runtimeModuleMocks.loadAudioEngineModule,
-  loadMusicApiModule: runtimeModuleMocks.loadMusicApiModule,
+  loadMusicApiModule: async (...args: unknown[]) => {
+    const result = await runtimeModuleMocks.loadMusicApiModule(...args);
+    if (result && result.getPlaybackSourceWithQuality && !result.getQobuzPlaybackSourceWithQuality) {
+      result.getQobuzPlaybackSourceWithQuality = result.getPlaybackSourceWithQuality;
+    }
+    return result;
+  },
   loadYoutubeMusicApiModule: runtimeModuleMocks.loadYoutubeMusicApiModule,
   reportClientErrorLazy: runtimeModuleMocks.reportClientErrorLazy,
   reportClientEventLazy: runtimeModuleMocks.reportClientEventLazy,
@@ -193,6 +199,7 @@ function createEngineMock() {
     emit,
     currentTime: 0,
     duration: 0,
+    isCrossfading: false,
     isLoading: false,
     paused: true,
     on: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
@@ -597,7 +604,7 @@ describe("PlayerProvider playback concurrency", () => {
     );
   });
 
-  it("retries a direct TIDAL/Qobuz quality switch with a fresh playback url before surfacing an error", async () => {
+  it("retries a direct TIDAL quality switch with a fresh playback url before surfacing an error", async () => {
     const engine = createEngineMock();
     const getPlaybackSourceWithQuality = vi.fn(async (_tidalId: number, quality: string) => ({
       capability: quality === "HI_RES_LOSSLESS" || quality === "MAX" ? "MAX" as const : "HIGH" as const,
@@ -605,14 +612,14 @@ describe("PlayerProvider playback concurrency", () => {
       source: {
         type: "direct" as const,
         url: quality === "HI_RES_LOSSLESS" || quality === "MAX"
-          ? "https://example.com/qobuz-max.flac"
+          ? "https://example.com/tidal-max.flac"
           : "https://example.com/current-track.mp3",
       },
     }));
 
     engine.restore.mockImplementation(async function restore(source) {
       await Promise.resolve();
-      if (typeof source?.url === "string" && source.url === "https://example.com/qobuz-max.flac") {
+      if (typeof source?.url === "string" && source.url === "https://example.com/tidal-max.flac") {
         throw new Error("Initial direct FLAC handoff failed");
       }
       this.paused = false;
@@ -662,7 +669,7 @@ describe("PlayerProvider playback concurrency", () => {
     expect(engine.restore).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
-        url: "https://example.com/qobuz-max.flac",
+        url: "https://example.com/tidal-max.flac",
       }),
       0,
       1,
@@ -671,7 +678,7 @@ describe("PlayerProvider playback concurrency", () => {
     expect(engine.restore).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
-        url: expect.stringContaining("https://example.com/qobuz-max.flac"),
+        url: expect.stringContaining("https://example.com/tidal-max.flac"),
       }),
       0,
       1,
@@ -680,7 +687,7 @@ describe("PlayerProvider playback concurrency", () => {
     expect(toastMocks.showErrorToast).not.toHaveBeenCalledWith("Couldn't switch audio quality right now.");
   });
 
-  it("restarts a direct TIDAL/Qobuz quality switch from the beginning when the hi-res stream rejects resume seeking", async () => {
+  it("restarts a direct TIDAL quality switch from the beginning when the hi-res stream rejects resume seeking", async () => {
     const engine = createEngineMock();
     const getPlaybackSourceWithQuality = vi.fn(async (_tidalId: number, quality: string) => ({
       capability: quality === "HI_RES_LOSSLESS" || quality === "MAX" ? "MAX" as const : "HIGH" as const,
@@ -688,7 +695,7 @@ describe("PlayerProvider playback concurrency", () => {
       source: {
         type: "direct" as const,
         url: quality === "HI_RES_LOSSLESS" || quality === "MAX"
-          ? "https://example.com/qobuz-max.flac"
+          ? "https://example.com/tidal-max.flac"
           : "https://example.com/current-track.mp3",
       },
     }));
@@ -697,7 +704,7 @@ describe("PlayerProvider playback concurrency", () => {
       await Promise.resolve();
       if (
         typeof source?.url === "string"
-        && source.url === "https://example.com/qobuz-max.flac"
+        && source.url === "https://example.com/tidal-max.flac"
         && typeof startTime === "number"
         && startTime > 0
       ) {
@@ -752,7 +759,7 @@ describe("PlayerProvider playback concurrency", () => {
     expect(engine.restore).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
-        url: "https://example.com/qobuz-max.flac",
+        url: "https://example.com/tidal-max.flac",
       }),
       0,
       1,
@@ -761,7 +768,7 @@ describe("PlayerProvider playback concurrency", () => {
     expect(engine.restore).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
-        url: "https://example.com/qobuz-max.flac",
+        url: "https://example.com/tidal-max.flac",
       }),
       0,
       1,
@@ -770,7 +777,7 @@ describe("PlayerProvider playback concurrency", () => {
     expect(toastMocks.showErrorToast).not.toHaveBeenCalledWith("Couldn't switch audio quality right now.");
   });
 
-  it("lets the user switch back to a previous TIDAL/Qobuz quality after switching down", async () => {
+  it("lets the user switch back to a previous TIDAL quality after switching down", async () => {
     const engine = createEngineMock();
     const getPlaybackSourceWithQuality = vi.fn(async (_tidalId: number, quality: string) => ({
       capability: "MAX" as const,
@@ -1136,7 +1143,7 @@ describe("PlayerProvider playback concurrency", () => {
     });
   });
 
-  it("does not advance normally when a track ends during pending crossfade preparation", async () => {
+  it("starts the next track normally when crossfade preparation misses the current track ending", async () => {
     const engine = createEngineMock();
     const nextSourceResolution = deferred<{
       capability: "HIGH";
@@ -1201,11 +1208,78 @@ describe("PlayerProvider playback concurrency", () => {
     });
 
     await waitFor(() => {
-      expect(engine.crossfadeInto).toHaveBeenCalledTimes(1);
+      expect(engine.crossfadeInto).not.toHaveBeenCalled();
+      expect(engine.load.mock.calls.length).toBeGreaterThan(loadCallsBeforeEnded);
       expect(result.current.currentTrack?.id).toBe("crossfade-next");
     });
+  });
 
-    expect(engine.load.mock.calls.length).toBe(loadCallsBeforeEnded);
+  it("keeps outgoing crossfade progress from overwriting the next track timeline", async () => {
+    const engine = createEngineMock();
+
+    engine.crossfadeInto.mockImplementation(async function crossfadeInto(this: typeof engine) {
+      this.isCrossfading = true;
+    });
+
+    runtimeModuleMocks.loadAudioEngineModule.mockResolvedValue({
+      getAudioEngine: () => engine,
+    });
+    runtimeModuleMocks.loadMusicApiModule.mockResolvedValue({
+      getPlaybackSourceWithQuality: vi.fn()
+        .mockResolvedValueOnce({
+          capability: "HIGH" as const,
+          quality: "HIGH" as const,
+          source: {
+            type: "direct" as const,
+            url: "https://example.com/current-track.mp3",
+          },
+        })
+        .mockResolvedValueOnce({
+          capability: "HIGH" as const,
+          quality: "HIGH" as const,
+          source: {
+            type: "direct" as const,
+            url: "https://example.com/next-track.mp3",
+          },
+        }),
+      getVideoPlaybackSource: vi.fn(),
+      invalidateTrackStreamCache: vi.fn(),
+    });
+
+    const { result } = renderHook(() => ({
+      player: usePlayer(),
+      timeline: usePlayerTimeline(),
+    }), { wrapper });
+    const currentTrack = buildTrack("crossfade-current", "Crossfade Current", 909);
+    const nextTrack = buildTrack("crossfade-next", "Crossfade Next", 910);
+    nextTrack.duration = 240;
+
+    act(() => {
+      result.current.player.play(currentTrack, [currentTrack, nextTrack]);
+    });
+
+    await waitFor(() => {
+      expect(result.current.player.currentTrack?.id).toBe("crossfade-current");
+      expect(result.current.player.isPlaying).toBe(true);
+    });
+
+    await act(async () => {
+      engine.emit("crossfade");
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(result.current.player.currentTrack?.id).toBe("crossfade-next");
+      expect(result.current.timeline.currentTime).toBe(0);
+      expect(result.current.timeline.duration).toBe(240);
+    });
+
+    act(() => {
+      engine.emit("timeupdate", 178, 180);
+    });
+
+    expect(result.current.timeline.currentTime).toBe(0);
+    expect(result.current.timeline.duration).toBe(240);
   });
 
   it("restarts a queue-less track when repeat-all is enabled", async () => {
@@ -1385,7 +1459,7 @@ describe("PlayerProvider playback concurrency", () => {
     });
   });
 
-  it("falls back to a matched YouTube Music audio source when TIDAL streaming resolution fails", async () => {
+  it("keeps failed TIDAL stream resolution on the TIDAL provider path instead of using YouTube Music", async () => {
     const engine = createEngineMock();
 
     runtimeModuleMocks.loadAudioEngineModule.mockResolvedValue({
@@ -1397,30 +1471,6 @@ describe("PlayerProvider playback concurrency", () => {
       }),
       getVideoPlaybackSource: vi.fn(),
       invalidateTrackStreamCache: vi.fn(),
-    });
-    youtubeMusicMocks.searchYoutubeMusicReference.mockResolvedValue({
-      topResult: null,
-      rankedResults: [],
-      tracks: [{
-        id: "ytm-home-1",
-        title: "Home",
-        artist: "Hikaru Utada",
-        album: "Exodus",
-        duration: 224,
-        year: 2004,
-        coverUrl: "https://example.com/home.jpg",
-        canvasColor: "0 0% 0%",
-        source: "youtube-music",
-        sourceId: "ytm-home-1",
-      }],
-      videos: [],
-      artists: [],
-      albums: [],
-      playlists: [],
-    });
-    youtubeMusicMocks.getYoutubeMusicPlaybackSource.mockResolvedValue({
-      type: "direct",
-      url: "https://example.com/home-fallback.m4a",
     });
 
     const { result } = renderHook(() => usePlayer(), { wrapper });
@@ -1434,23 +1484,17 @@ describe("PlayerProvider playback concurrency", () => {
     });
 
     await waitFor(() => {
-      expect(result.current.currentTrack?.id).toBe("tidal-home");
-      expect(result.current.isPlaying).toBe(true);
+      expect(toastMocks.showErrorToast).toHaveBeenCalledWith("\"Home (feat. Hikaru Utada)\" is unavailable to play right now.");
     });
 
-    expect(youtubeMusicMocks.searchYoutubeMusicReference).toHaveBeenCalled();
-    expect(youtubeMusicMocks.getYoutubeMusicPlaybackSource).toHaveBeenCalledWith("ytm-home-1", "HIGH");
-    expect(engine.load).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "direct",
-        url: "https://example.com/home-fallback.m4a",
-      }),
-      0,
-      1,
-    );
+    expect(result.current.currentTrack).toBeFalsy();
+    expect(result.current.isPlaying).toBe(false);
+    expect(youtubeMusicMocks.searchYoutubeMusicReference).not.toHaveBeenCalled();
+    expect(youtubeMusicMocks.getYoutubeMusicPlaybackSource).not.toHaveBeenCalled();
+    expect(engine.load).not.toHaveBeenCalled();
   });
 
-  it("falls back to YouTube Music when a resolved TIDAL stream fails to load", async () => {
+  it("retries failed TIDAL media loads with a fresh TIDAL source instead of YouTube Music", async () => {
     const engine = createEngineMock();
     engine.load.mockImplementation(async (source) => {
       if (typeof source?.url === "string" && source.url.includes("tidal-broken")) {
@@ -1482,30 +1526,6 @@ describe("PlayerProvider playback concurrency", () => {
       getVideoPlaybackSource: vi.fn(),
       invalidateTrackStreamCache: vi.fn(),
     });
-    youtubeMusicMocks.searchYoutubeMusicReference.mockResolvedValue({
-      topResult: null,
-      rankedResults: [],
-      tracks: [{
-        id: "ytm-breathe-1",
-        title: "Breathe",
-        artist: "Pink Floyd",
-        album: "The Dark Side of the Moon",
-        duration: 163,
-        year: 1973,
-        coverUrl: "https://example.com/breathe.jpg",
-        canvasColor: "0 0% 0%",
-        source: "youtube-music",
-        sourceId: "ytm-breathe-1",
-      }],
-      videos: [],
-      artists: [],
-      albums: [],
-      playlists: [],
-    });
-    youtubeMusicMocks.getYoutubeMusicPlaybackSource.mockResolvedValue({
-      type: "direct",
-      url: "https://example.com/breathe-fallback.m4a",
-    });
 
     const { result } = renderHook(() => usePlayer(), { wrapper });
     const track = buildTrack("tidal-breathe", "Breathe", 909);
@@ -1518,20 +1538,14 @@ describe("PlayerProvider playback concurrency", () => {
     });
 
     await waitFor(() => {
-      expect(result.current.currentTrack?.id).toBe("tidal-breathe");
-      expect(result.current.isPlaying).toBe(true);
+      expect(toastMocks.showErrorToast).toHaveBeenCalled();
     });
 
     expect(getPlaybackSourceWithQuality).toHaveBeenCalledTimes(2);
-    expect(youtubeMusicMocks.searchYoutubeMusicReference).toHaveBeenCalled();
-    expect(engine.load).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        type: "direct",
-        url: "https://example.com/breathe-fallback.m4a",
-      }),
-      0,
-      1,
-    );
+    expect(result.current.currentTrack).toBeFalsy();
+    expect(result.current.isPlaying).toBe(false);
+    expect(youtubeMusicMocks.searchYoutubeMusicReference).not.toHaveBeenCalled();
+    expect(youtubeMusicMocks.getYoutubeMusicPlaybackSource).not.toHaveBeenCalled();
   });
 
   it("does not downgrade max-quality tidal playback to the YouTube fallback path", async () => {
@@ -1601,6 +1615,47 @@ describe("PlayerProvider playback concurrency", () => {
 
     expect(youtubeMusicMocks.searchYoutubeMusicReference).not.toHaveBeenCalled();
     expect(youtubeMusicMocks.getYoutubeMusicPlaybackSource).not.toHaveBeenCalled();
+  });
+
+  it("does not use YouTube Music when max-quality TIDAL resolution fails", async () => {
+    const engine = createEngineMock();
+    const getPlaybackSourceWithQuality = vi.fn(async () => {
+      throw new Error("All available TIDAL streaming instances failed");
+    });
+
+    runtimeModuleMocks.loadAudioEngineModule.mockResolvedValue({
+      getAudioEngine: () => engine,
+    });
+    runtimeModuleMocks.loadMusicApiModule.mockResolvedValue({
+      getPlaybackSourceWithQuality,
+      getVideoPlaybackSource: vi.fn(),
+      invalidateTrackStreamCache: vi.fn(),
+    });
+
+    const { result } = renderHook(() => usePlayer(), { wrapper });
+    const track = buildTrack("tidal-max-failing-track", "Max Track", 819);
+
+    act(() => {
+      result.current.setQuality("MAX");
+    });
+
+    await waitFor(() => {
+      expect(result.current.quality).toBe("MAX");
+    });
+
+    act(() => {
+      result.current.play(track, [track]);
+    });
+
+    await waitFor(() => {
+      expect(toastMocks.showErrorToast).toHaveBeenCalledWith("\"Max Track\" is unavailable to play right now.");
+    });
+
+    expect(getPlaybackSourceWithQuality).toHaveBeenCalledWith(819, "MAX");
+    expect(result.current.isPlaying).toBe(false);
+    expect(youtubeMusicMocks.searchYoutubeMusicReference).not.toHaveBeenCalled();
+    expect(youtubeMusicMocks.getYoutubeMusicPlaybackSource).not.toHaveBeenCalled();
+    expect(engine.load).not.toHaveBeenCalled();
   });
 
   it("keeps automatic recovery locked to the active playback quality", async () => {
@@ -2271,7 +2326,7 @@ describe("PlayerProvider playback concurrency", () => {
           1,
           32,
         );
-        expect(result.current.player.currentTrack?.id).toBe("tidal-777");
+        expect(result.current.player.currentTrack?.id).toBe("qobuz-777");
         expect(result.current.timeline.currentTime).toBe(32);
         expect(result.current.player.isPlaying).toBe(false);
       });
@@ -2359,7 +2414,7 @@ describe("PlayerProvider playback concurrency", () => {
       const { result } = renderHook(() => usePlayer(), { wrapper });
 
       await waitFor(() => {
-        expect(result.current.currentTrack?.id).toBe("tidal-919");
+        expect(result.current.currentTrack?.id).toBe("qobuz-919");
         expect(result.current.isPlaying).toBe(false);
       });
 

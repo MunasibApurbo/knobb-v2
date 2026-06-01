@@ -37,6 +37,7 @@ export default function ArtistMixPage() {
     id,
     includeRadio: true,
   });
+  const showSkeleton = radioLoading && radioTracks.length === 0;
   const [sharePending, setSharePending] = useState(false);
 
   useEffect(() => {
@@ -49,7 +50,7 @@ export default function ArtistMixPage() {
     artist?.name || artistName,
   );
   const pageLabel = artist && artist.mixes?.ARTIST_MIX ? "Mix" : "Radio";
-  const pageTitle = artist ? `${artist.name} ${pageLabel}` : "";
+  const pageTitle = artist ? `${artist.name} ${pageLabel}` : (artistName ? `${artistName} ${pageLabel}` : `${pageLabel}`);
 
   usePageMetadata(artist ? {
     title: pageTitle,
@@ -80,26 +81,14 @@ export default function ArtistMixPage() {
     );
   }
 
-  if (!artist) {
-    return (
-      <PageTransition>
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }} className="page-shell">
-          <DetailHero
-            artworkUrl={topTracks[0]?.coverUrl || "/placeholder.svg"}
-            label="Mix"
-            title={artistName ? `${artistName} Mix` : "Artist Mix"}
-            body={<p>Opening the artist mix.</p>}
-          />
-        </motion.div>
-      </PageTransition>
-    );
-  }
 
-  const hasArtistMix = Boolean(artist.mixes?.ARTIST_MIX);
+
+  const hasArtistMix = Boolean(artist?.mixes?.ARTIST_MIX);
   const isCurrentMix = currentTrack && radioTracks.some((track) => track.id === currentTrack.id);
-  const favorite = isFavorite(artist.id);
+  const favorite = artist ? isFavorite(artist.id) : false;
 
   const handleToggleFavorite = async () => {
+    if (!artist) return;
     if (!user) {
       const from = `${window.location.pathname}${window.location.search}${window.location.hash}`;
       navigate("/auth", { state: { from } });
@@ -159,46 +148,62 @@ export default function ArtistMixPage() {
         <DetailHero
           artworkUrl={artistImageUrl || radioTracks[0]?.coverUrl || topTracks[0]?.coverUrl || "/placeholder.svg"}
           artworkWrapper={(artwork) => (
-            <ArtistContextMenu
-              artistId={artist.id}
-              artistName={artist.name}
-              artistImageUrl={artistImageUrl || radioTracks[0]?.coverUrl || topTracks[0]?.coverUrl || "/placeholder.svg"}
-            >
-              {artwork}
-            </ArtistContextMenu>
+            artist ? (
+              <ArtistContextMenu
+                artistId={artist.id}
+                artistName={artist.name}
+                artistImageUrl={artistImageUrl || radioTracks[0]?.coverUrl || topTracks[0]?.coverUrl || "/placeholder.svg"}
+              >
+                {artwork}
+              </ArtistContextMenu>
+            ) : artwork
           )}
           label={pageLabel}
           title={pageTitle}
           body={
-            <>
-              <p>Built from {artist.name}&rsquo;s catalog and related listening data.</p>
-              <button
-                type="button"
-                className="mt-3 text-sm font-semibold text-white/84 underline underline-offset-4 transition-colors hover:text-white"
-                onClick={() => navigate(`/artist/${artist.id}?name=${encodeURIComponent(artist.name)}`)}
-              >
-                Open artist page
-              </button>
-            </>
+            !showSkeleton && artist ? (
+              <>
+                <p>Built from {artist.name}&rsquo;s catalog and related listening data.</p>
+                <button
+                  type="button"
+                  className="mt-3 text-sm font-semibold text-white/84 underline underline-offset-4 transition-colors hover:text-white"
+                  onClick={() => navigate(`/artist/${artist.id}?name=${encodeURIComponent(artist.name)}`)}
+                >
+                  Open artist page
+                </button>
+              </>
+            ) : (
+              <div className="flex flex-col gap-2 max-w-lg mt-2">
+                <div className="w-[85%] h-3.5 rounded bg-white/[0.05] animate-pulse" />
+                <div className="w-[60%] h-3.5 rounded bg-white/[0.04] animate-pulse" />
+              </div>
+            )
           }
           meta={
-            <>
-              <span className="detail-chip">
-                <span>Tracks</span>
-                <strong>{radioTracks.length}</strong>
-              </span>
-              {radioTracks.length > 0 ? (
+            showSkeleton ? (
+              <div className="flex gap-2.5 mt-3">
+                <div className="w-16 h-5 rounded bg-white/[0.05] animate-pulse" />
+                <div className="w-16 h-5 rounded bg-white/[0.05] animate-pulse" />
+              </div>
+            ) : (
+              <>
                 <span className="detail-chip">
-                  <span>Runtime</span>
-                  <strong>{getTotalDuration(radioTracks)}</strong>
+                  <span>Tracks</span>
+                  <strong>{radioTracks.length}</strong>
                 </span>
-              ) : null}
-            </>
+                {radioTracks.length > 0 ? (
+                  <span className="detail-chip">
+                    <span>Runtime</span>
+                    <strong>{getTotalDuration(radioTracks)}</strong>
+                  </span>
+                ) : null}
+              </>
+            )
           }
         />
 
         <DetailActionBar columns={4}>
-          <Button variant="secondary" className={DETAIL_ACTION_BUTTON_CLASS} onClick={handlePlayMix}>
+          <Button variant="secondary" className={DETAIL_ACTION_BUTTON_CLASS} onClick={handlePlayMix} disabled={!artist || radioLoading || radioTracks.length === 0}>
             {isCurrentMix && isPlaying ? (
               <Pause className="hero-action-icon w-4 h-4 mr-2 fill-current" />
             ) : (
@@ -206,11 +211,11 @@ export default function ArtistMixPage() {
             )}
             <span className="hero-action-label relative z-10">Play</span>
           </Button>
-          <Button variant="secondary" className={DETAIL_ACTION_BUTTON_CLASS} onClick={handleShuffleMix}>
+          <Button variant="secondary" className={DETAIL_ACTION_BUTTON_CLASS} onClick={handleShuffleMix} disabled={!artist || radioLoading || radioTracks.length === 0}>
             <Shuffle className="hero-action-icon w-4 h-4 mr-2" />
             <span className="hero-action-label relative z-10">Shuffle</span>
           </Button>
-          <Button variant="secondary" className={DETAIL_ACTION_BUTTON_CLASS} onClick={handleToggleFavorite}>
+          <Button variant="secondary" className={DETAIL_ACTION_BUTTON_CLASS} onClick={handleToggleFavorite} disabled={!artist}>
             <Heart
               className={`hero-action-icon w-4 h-4 mr-2 transition-colors ${favorite
                 ? "fill-current text-[hsl(var(--player-waveform))] group-hover:text-[hsl(var(--dynamic-accent-foreground))]"
@@ -219,13 +224,26 @@ export default function ArtistMixPage() {
             />
             <span className="hero-action-label relative z-10">{favorite ? "Favorited" : "Add"}</span>
           </Button>
-          <Button variant="secondary" className={DETAIL_ACTION_BUTTON_CLASS} onClick={handleShare} disabled={sharePending}>
+          <Button variant="secondary" className={DETAIL_ACTION_BUTTON_CLASS} onClick={handleShare} disabled={!artist || sharePending}>
             <Share className="hero-action-icon w-4 h-4 mr-2" />
             <span className="hero-action-label relative z-10">Share</span>
           </Button>
         </DetailActionBar>
 
-        {radioTracks.length > 0 ? (
+        {showSkeleton ? (
+          <section className="border border-white/10 bg-white/[0.02] p-3">
+            {Array.from({ length: 10 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-4 py-3 px-4 border-b border-white/[0.02]">
+                <div className="w-6 h-5 rounded bg-white/[0.04] animate-pulse flex items-center justify-center text-xs text-white/20">{i + 1}</div>
+                <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+                  <div className="h-4 rounded bg-white/[0.07] animate-pulse" style={{ width: `${55 + i * 4}%`, maxWidth: "260px" }} />
+                  <div className="h-3 rounded bg-white/[0.04] animate-pulse" style={{ width: `${35 + i * 2}%`, maxWidth: "140px" }} />
+                </div>
+                <div className="w-10 h-3.5 rounded bg-white/[0.04] animate-pulse shrink-0" />
+              </div>
+            ))}
+          </section>
+        ) : radioTracks.length > 0 ? (
           <section className="border border-white/10 bg-white/[0.02]">
             <div>
               {radioTracks.map((track, i) => {
@@ -257,7 +275,7 @@ export default function ArtistMixPage() {
           </section>
         ) : (
           <p className="text-center text-muted-foreground text-sm py-10">
-            {radioLoading ? `Opening ${hasArtistMix ? "mix" : "radio"} tracks...` : `No tracks found for this ${hasArtistMix ? "mix" : "radio"}.`}
+            No tracks found for this {hasArtistMix ? "mix" : "radio"}.
           </p>
         )}
       </motion.div>

@@ -309,7 +309,7 @@ describe("HomePage", () => {
     expect(indexPageMocks.trackCardCalls.every(({ isPriority }) => isPriority)).toBe(true);
   });
 
-  it("hides album and artist shelves when they are only fallback suggestions", () => {
+  it("shows album and artist shelves for Qobuz fallback suggestions", () => {
     indexPageMocks.homeFeeds.loaded = true;
     indexPageMocks.homeFeeds.recommendedAlbums = [
       {
@@ -329,8 +329,8 @@ describe("HomePage", () => {
 
     renderHomePage();
 
-    expect(screen.queryByText("Albums You Might Like")).not.toBeInTheDocument();
-    expect(screen.queryByText("Artists You Might Like")).not.toBeInTheDocument();
+    expect(screen.getByText("Albums You Might Like")).toBeInTheDocument();
+    expect(screen.getByText("Artists You Might Like")).toBeInTheDocument();
   });
 
   it("shows album and artist shelves when they are personalized", () => {

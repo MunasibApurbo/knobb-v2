@@ -286,6 +286,26 @@ export async function fetchArtistGridArtists() {
   return artists;
 }
 
+function normalizeArtistGridLookupName(value: string) {
+  return normalizeArtistGridArtistName(value)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+export async function fetchArtistGridArtistsForArtist(artistName: string) {
+  const targetName = normalizeArtistGridLookupName(artistName);
+  if (!targetName) return [];
+
+  const artists = await fetchArtistGridArtists();
+
+  return artists.filter((artist) => {
+    const cleanName = normalizeArtistGridLookupName(artist.cleanName);
+    const displayName = normalizeArtistGridLookupName(artist.name);
+
+    return cleanName === targetName || displayName === targetName;
+  });
+}
+
 export async function fetchArtistGridTrends() {
   const text = await requestArtistGrid("trends");
   const payload = JSON.parse(text) as ArtistGridTrendsResponse;

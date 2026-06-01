@@ -47,7 +47,7 @@ export function AlbumContextMenu({
   const numericAlbumId =
     typeof albumId === "number"
       ? albumId
-      : Number.parseInt(String(albumId).replace("tidal-", ""), 10);
+      : Number.parseInt(String(albumId).replace(/^(qobuz-|tidal-)/, ""), 10);
 
   const canSaveAlbum = Number.isFinite(numericAlbumId);
   const saved = canSaveAlbum ? isSaved(numericAlbumId) : false;
@@ -126,7 +126,7 @@ export function AlbumContextMenu({
         {artistId ? (
           <ContextMenuItem
             className="gap-2"
-            onClick={() => navigate(buildArtistPath(artistId, artist, typeof artistId === "string" ? "youtube-music" : "tidal"))}
+            onClick={() => navigate(buildArtistPath(artistId, artist, typeof artistId === "string" ? "youtube-music" : "qobuz"))}
           >
             <User className="w-4 h-4" /> Open Artist
           </ContextMenuItem>

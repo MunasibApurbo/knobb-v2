@@ -6,7 +6,7 @@ import { useNavigate } from "react-router-dom";
 
 import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Compass, FileSpreadsheet, Shapes, type LucideIcon } from "@/lib/icons/lucide-wrapper";
 
-import { ArtistCardWrapper, HomeAlbumCard, TrackCard } from "@/components/home/HomeMediaCards";
+import { ArtistCardWrapper, HomeAlbumCard, PlaylistCard, TrackCard } from "@/components/home/HomeMediaCards";
 import { ArtistGridDirectoryView } from "@/components/artist-grid/ArtistGridDirectoryView";
 import { PageTransition } from "@/components/layout/PageTransition";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,6 @@ import { useBrowseHotNew, type BrowseHotNewSection } from "@/hooks/data/useBrows
 import { useArtistGridDirectory } from "@/hooks/data/useArtistGridDirectory";
 import { useSavedAlbums } from "@/hooks/library/useSavedAlbums";
 import { useHomeFeeds } from "@/hooks/data/useHomeFeeds";
-import { getTidalImageUrl } from "@/lib/api/musicApiTransforms";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useResponsiveMediaCardCount } from "@/hooks/ui/useResponsiveMediaCardCount";
 import { useCarousel } from "@/hooks/ui/useCarousel";
@@ -26,7 +25,7 @@ import { CarouselSection } from "@/components/carousel/CarouselSection";
 import { APP_HOME_PATH } from "@/lib/navigation/routes";
 import { cn } from "@/lib/utils/utils";
 import { PANEL_SURFACE_CLASS } from "@/components/ui/surfaceStyles";
-import { useTidalGenres } from "@/hooks/data/useTidalGenres";
+import { useBrowseGenres } from "@/hooks/data/useBrowseGenres";
 
 type BrowseTab = "hotNew" | "artistGrid";
 
@@ -135,7 +134,7 @@ function BrowseSectionHeader({
             onClick={onViewAll}
             className="home-section-view-all"
           >
-            View all
+            See More
           </button>
         )}
       </div>
@@ -166,7 +165,7 @@ export default function BrowsePage() {
   const [activeTab, setActiveTab] = useState<BrowseTab>("hotNew");
   const carousel = useCarousel(cardCount);
   const denseBrowseShelf = cardCount >= 6;
-  const { genres } = useTidalGenres();
+  const { genres } = useBrowseGenres();
   const {
     artists: artistGridAllArtists,
     error: artistGridError,
@@ -175,6 +174,9 @@ export default function BrowsePage() {
   } = useArtistGridDirectory();
   const openGenre = (genreId?: string) => {
     navigate(genreId ? `/genre?genre=${genreId}` : "/genre");
+  };
+  const openBrowseSectionPage = (sectionId: string) => {
+    navigate(`/browse/section/${encodeURIComponent(sectionId)}`);
   };
 
   const {
@@ -219,6 +221,7 @@ export default function BrowsePage() {
             onPageForward={() => carousel.moveSectionPage(sectionKey, section.items.length, 1)}
             canPageBack={carousel.getCurrentPage(sectionKey, section.items.length) > 0}
             canPageForward={carousel.getCurrentPage(sectionKey, section.items.length) < carousel.getPageCount(section.items.length) - 1}
+            onViewAll={carousel.canViewAll(section.items.length) ? () => openBrowseSectionPage(section.id) : undefined}
           />
           <CarouselSection
             items={section.items}
@@ -259,6 +262,7 @@ export default function BrowsePage() {
             onPageForward={() => carousel.moveSectionPage(sectionKey, section.items.length, 1)}
             canPageBack={carousel.getCurrentPage(sectionKey, section.items.length) > 0}
             canPageForward={carousel.getCurrentPage(sectionKey, section.items.length) < carousel.getPageCount(section.items.length) - 1}
+            onViewAll={carousel.canViewAll(section.items.length) ? () => openBrowseSectionPage(section.id) : undefined}
           />
           <CarouselSection
             items={section.items}
@@ -269,6 +273,41 @@ export default function BrowsePage() {
               <ArtistCardWrapper
                 key={artist.id}
                 artist={artist}
+                isPriority={isVisibleShelfItemPriority(currentPage, carousel.cardCount, index)}
+                lightweight={denseBrowseShelf}
+              />
+            )}
+          />
+        </section>
+      );
+    }
+
+    if (section.type === "playlists") {
+      const currentPage = carousel.getCurrentPage(sectionKey, section.items.length);
+      return (
+        <section key={section.id} className={cn("browse-section home-motion-section page-panel", PANEL_SURFACE_CLASS)}>
+          <BrowseSectionHeader
+            title={section.title}
+            showPager={carousel.shouldShowPager(sectionKey, section.items.length)}
+            onPageBack={() => carousel.moveSectionPage(sectionKey, section.items.length, -1)}
+            onPageForward={() => carousel.moveSectionPage(sectionKey, section.items.length, 1)}
+            canPageBack={carousel.getCurrentPage(sectionKey, section.items.length) > 0}
+            canPageForward={carousel.getCurrentPage(sectionKey, section.items.length) < carousel.getPageCount(section.items.length) - 1}
+            onViewAll={carousel.canViewAll(section.items.length) ? () => openBrowseSectionPage(section.id) : undefined}
+          />
+          <CarouselSection
+            items={section.items}
+            sectionKey={sectionKey}
+            carousel={carousel}
+            scrollMode="always"
+            renderItem={(playlist, index) => (
+              <PlaylistCard
+                key={playlist.id}
+                playlistId={playlist.id}
+                title={playlist.title}
+                coverUrl={playlist.coverUrl}
+                trackCount={playlist.trackCount}
+                kind="qobuz"
                 isPriority={isVisibleShelfItemPriority(currentPage, carousel.cardCount, index)}
                 lightweight={denseBrowseShelf}
               />
@@ -289,6 +328,7 @@ export default function BrowsePage() {
             onPageForward={() => carousel.moveSectionPage(sectionKey, section.items.length, 1)}
             canPageBack={carousel.getCurrentPage(sectionKey, section.items.length) > 0}
             canPageForward={carousel.getCurrentPage(sectionKey, section.items.length) < carousel.getPageCount(section.items.length) - 1}
+            onViewAll={carousel.canViewAll(section.items.length) ? () => openBrowseSectionPage(section.id) : undefined}
           />
           <CarouselSection
             items={section.items}

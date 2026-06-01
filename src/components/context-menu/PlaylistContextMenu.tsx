@@ -14,7 +14,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { DESTRUCTIVE_MENU_ITEM_CLASS } from "@/components/ui/surfaceStyles";
-import { filterAudioTracks, getPlaylistWithTracks, tidalTrackToAppTrack } from "@/lib/api/musicApi";
+import { filterAudioTracks, getPlaylistWithTracks, qobuzTrackToAppTrack, tidalTrackToAppTrack } from "@/lib/api/musicApi";
 import {
   buildPlaylistPath,
   copyPlainTextToClipboard,
@@ -60,14 +60,14 @@ export function PlaylistContextMenu({
   );
   const favoriteSource = useMemo(() => {
     if (kind === "user" || kind === "shared") return "local";
-    if (kind === "tidal") return "tidal";
+    if (kind === "tidal" || kind === "qobuz" || kind === "youtube-music") return kind;
     return null;
   }, [kind]);
   const canToggleLibrary = favoriteSource !== null && playlistId !== undefined;
   const isSaved = canToggleLibrary
     ? isFavoritePlaylist(String(playlistId), favoriteSource || undefined)
     : false;
-  const canPlay = (tracks?.length || 0) > 0 || kind === "tidal";
+  const canPlay = (tracks?.length || 0) > 0 || kind === "tidal" || kind === "qobuz";
 
   const handlePlay = async () => {
     if (tracks && tracks.length > 0) {
@@ -82,15 +82,27 @@ export function PlaylistContextMenu({
 
     setIsLoadingPlaylist(true);
     try {
-      if (kind !== "tidal") {
-        throw new Error("Playlist playback is only available for TIDAL and local playlists");
+      if (kind !== "tidal" && kind !== "qobuz") {
+        throw new Error("Playlist playback is only available for TIDAL, Qobuz, and local playlists");
       }
 
+      const isQobuz = kind === "qobuz";
+      const queryId = isQobuz ? `qobuz-${playlistId}` : String(playlistId);
+      const { playlist: playlistInfo, tracks: loadedTracks } = await getPlaylistWithTracks(queryId);
+
       const appTracks = filterAudioTracks(
-        (await getPlaylistWithTracks(String(playlistId).replace(/^tidal-/, ""))).tracks.map((track, index) => ({
-          ...tidalTrackToAppTrack(track),
-          id: `tidal-${track.id}-${index}`,
-        })),
+        loadedTracks.map((track, index) => {
+          if (isQobuz) {
+            return {
+              ...qobuzTrackToAppTrack(track),
+              id: `qobuz-${track.id}-${index}`,
+            };
+          }
+          return {
+            ...tidalTrackToAppTrack(track),
+            id: `tidal-${track.id}-${index}`,
+          };
+        }),
       );
 
       if (appTracks.length === 0) {

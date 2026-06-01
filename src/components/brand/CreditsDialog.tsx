@@ -46,7 +46,13 @@ export function CreditsDialog({ track, isOpen, onClose }: CreditsDialogProps) {
                             <Disc3 className="w-4 h-4 mt-1 text-muted-foreground" />
                             <div>
                                 <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground/70">Album</p>
-                                <AlbumLink title={track.album} albumId={track.albumId} artistName={track.artist} className="text-sm !text-foreground" />
+                                <AlbumLink
+                                    title={track.album}
+                                    albumId={track.albumId}
+                                    artistName={track.artist}
+                                    source={track.source === "youtube-music" ? "youtube-music" : "qobuz"}
+                                    className="text-sm !text-foreground"
+                                />
                             </div>
                         </div>
 

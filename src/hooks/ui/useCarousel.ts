@@ -24,7 +24,7 @@ export interface CarouselApi {
     getPageCount: (itemsLength: number) => number;
     getCurrentPage: (section: string, itemsLength: number) => number;
     getSectionPages: <T>(items: T[]) => T[][];
-    setSectionPage: (section: string, itemsLength: number, pageIndex: number) => void;
+    setSectionPage: (section: string, itemsLength: number, pageIndex: number, skipScroll?: boolean) => void;
     moveSectionPage: (section: string, itemsLength: number, direction: -1 | 1) => void;
     shouldShowPager: (section: string, itemsLength: number) => boolean;
     canViewAll: (itemsLength: number) => boolean;
@@ -57,13 +57,12 @@ export function useCarousel(cardCount: number): CarouselApi {
     const frameRefs = useRef<Record<string, HTMLDivElement | null>>({});
     const trackRefs = useRef<Record<string, HTMLDivElement | null>>({});
     const sectionItemCountsRef = useRef<Record<string, number>>({});
+    
+    // Drag session state: store clientX and starting scrollLeft
     const dragSessionsRef = useRef<
-        Record<string, { pointerId: number; startX: number; lastOffset: number; moved: boolean }>
+        Record<string, { pointerId: number; startX: number; startScrollLeft: number; moved: boolean }>
     >({});
-    const dragAnimationFramesRef = useRef<Record<string, number | undefined>>({});
-    const pendingTransformsRef = useRef<
-        Record<string, { pageIndex: number; dragOffset: number } | undefined>
-    >({});
+    
     const clickSuppressionRef = useRef<Record<string, number>>({});
 
     /* ── Page math ── */
@@ -84,16 +83,55 @@ export function useCarousel(cardCount: number): CarouselApi {
     }
 
     const moveSectionPage = (section: string, itemsLength: number, direction: -1 | 1) => {
+        const frame = frameRefs.current[section];
+        if (!frame) return;
+
+        const scrollAmount = frame.clientWidth * 0.85;
+        const maxScrollLeft = frame.scrollWidth - frame.clientWidth;
+        const targetScrollLeft = Math.max(0, Math.min(maxScrollLeft, frame.scrollLeft + direction * scrollAmount));
+
+        if (typeof frame.scrollBy === "function") {
+            frame.scrollBy({ left: direction * scrollAmount, behavior: "smooth" });
+        } else {
+            frame.scrollLeft = targetScrollLeft;
+        }
+
+        // Derive page index from the target scroll position instead of discrete ±1 math.
+        // This keeps dots accurate even after free-form scrolling to an arbitrary offset.
+        const pageCount = getPageCount(itemsLength);
+        const isAtMax = targetScrollLeft >= maxScrollLeft - 15;
+        const nextPage = isAtMax
+            ? pageCount - 1
+            : Math.max(0, Math.min(pageCount - 1, Math.round(targetScrollLeft / Math.max(frame.clientWidth, 1))));
+
         setSectionPageIndexes((previous) => {
-            const pageCount = getPageCount(itemsLength);
-            const currentPage = Math.min(previous[section] ?? 0, pageCount - 1);
-            const nextPage = Math.max(0, Math.min(pageCount - 1, currentPage + direction));
-            if (nextPage === currentPage) return previous;
+            if ((previous[section] ?? 0) === nextPage) return previous;
             return { ...previous, [section]: nextPage };
         });
     };
 
-    const setSectionPage = (section: string, itemsLength: number, pageIndex: number) => {
+    const setSectionPage = (section: string, itemsLength: number, pageIndex: number, skipScroll?: boolean) => {
+        const frame = frameRefs.current[section];
+        const isDragging = !!draggingSections[section];
+        if (frame && !isDragging && !skipScroll) {
+            const maxScrollLeft = frame.scrollWidth - frame.clientWidth;
+            const pageCount = getPageCount(itemsLength);
+
+            let targetScrollLeft = pageIndex * frame.clientWidth;
+            if (pageIndex === pageCount - 1) {
+                targetScrollLeft = maxScrollLeft;
+            }
+
+            // Only scroll programmatically if the user is NOT already scrolled near the target.
+            // This prevents scroll-jacking or snapping when the user is dragging/scrolling freely.
+            if (Math.abs(frame.scrollLeft - targetScrollLeft) > 15) {
+                if (typeof frame.scrollTo === "function") {
+                    frame.scrollTo({ left: targetScrollLeft, behavior: "smooth" });
+                } else {
+                    frame.scrollLeft = targetScrollLeft;
+                }
+            }
+        }
         setSectionPageIndexes((previous) => {
             const pageCount = getPageCount(itemsLength);
             const nextPage = Math.max(0, Math.min(pageCount - 1, pageIndex));
@@ -129,60 +167,6 @@ export function useCarousel(cardCount: number): CarouselApi {
         sectionItemCountsRef.current[section] = count;
     };
 
-    const getTrackedItemsLength = (section: string) =>
-        sectionItemCountsRef.current[section] ?? 0;
-
-    /* ── Transform helpers ── */
-
-    const snapSectionTransform = (section: string, pageIndex: number, dragOffset = 0) => {
-        const track = trackRefs.current[section];
-        if (!track) return;
-        track.style.transform = getCarouselTransform(pageIndex, dragOffset);
-    };
-
-    const flushSectionTransform = (section: string) => {
-        const pendingTransform = pendingTransformsRef.current[section];
-        const track = trackRefs.current[section];
-        dragAnimationFramesRef.current[section] = undefined;
-        if (!pendingTransform || !track) return;
-        track.style.transform = getCarouselTransform(
-            pendingTransform.pageIndex,
-            pendingTransform.dragOffset,
-        );
-    };
-
-    const scheduleSectionTransform = (
-        section: string,
-        pageIndex: number,
-        dragOffset: number,
-    ) => {
-        pendingTransformsRef.current[section] = { pageIndex, dragOffset };
-        if (dragAnimationFramesRef.current[section] != null) return;
-        dragAnimationFramesRef.current[section] = window.requestAnimationFrame(() => {
-            flushSectionTransform(section);
-        });
-    };
-
-    const clearSectionAnimationFrame = (section: string) => {
-        const frame = dragAnimationFramesRef.current[section];
-        if (frame == null) return;
-        window.cancelAnimationFrame(frame);
-        dragAnimationFramesRef.current[section] = undefined;
-    };
-
-    /* ── Cleanup animated frames on unmount ── */
-
-    useEffect(() => {
-        const activeFrames = dragAnimationFramesRef.current;
-        return () => {
-            Object.keys(activeFrames).forEach((section) => {
-                const frame = activeFrames[section];
-                if (frame == null) return;
-                window.cancelAnimationFrame(frame);
-            });
-        };
-    }, []);
-
     /* ── Drag state helpers ── */
 
     const setSectionDragging = (section: string, next: boolean) => {
@@ -206,19 +190,18 @@ export function useCarousel(cardCount: number): CarouselApi {
         const session = dragSessionsRef.current[section];
         if (!session) return;
         delete dragSessionsRef.current[section];
-        clearSectionAnimationFrame(section);
-        pendingTransformsRef.current[section] = undefined;
-        if (currentTarget && pointerId != null && currentTarget.hasPointerCapture(pointerId)) {
-            currentTarget.releasePointerCapture(pointerId);
+        
+        const frame = frameRefs.current[section] || currentTarget;
+        if (frame && pointerId != null && frame.hasPointerCapture(pointerId)) {
+            frame.releasePointerCapture(pointerId);
         }
         setSectionDragging(section, false);
-        snapSectionTransform(section, getCurrentPage(section, getTrackedItemsLength(section)));
     };
 
     const cancelDragRef = useRef(cancelDrag);
     cancelDragRef.current = cancelDrag;
 
-    /* ── Pointer event handlers ── */
+    /* ── Pointer event handlers for drag-to-scroll ── */
 
     const handlePointerDown = (
         event: ReactPointerEvent<HTMLDivElement>,
@@ -226,22 +209,34 @@ export function useCarousel(cardCount: number): CarouselApi {
         itemsLength: number,
     ) => {
         if (getPageCount(itemsLength) <= 1) return;
+        // Ignore native touch or pen pointer events so they delegate to smooth mobile hardware-accelerated swiping
+        if (event.pointerType === "touch" || event.pointerType === "pen") return;
         if (event.button !== 0) return;
+        
         const target = event.target as HTMLElement;
         if (
             target.closest(
-                "button, a, input, textarea, select, [role='button'], [data-no-carousel-drag='true']",
+                "input, textarea, select, button, a, [role='button'], [data-no-carousel-drag='true']",
             )
         )
             return;
+
+        const frame = frameRefs.current[section] || event.currentTarget;
+        if (!frame) return;
+
+        // Capture pointer immediately to lock the drag stream and prevent text selection or HTML5 drag-and-drop
+        try {
+            frame.setPointerCapture(event.pointerId);
+        } catch (err) {
+            console.error("Failed to set pointer capture:", err);
+        }
+
         dragSessionsRef.current[section] = {
             pointerId: event.pointerId,
             startX: event.clientX,
-            lastOffset: 0,
+            startScrollLeft: frame.scrollLeft,
             moved: false,
         };
-        clearSectionAnimationFrame(section);
-        pendingTransformsRef.current[section] = undefined;
     };
 
     const handlePointerMove = (
@@ -251,31 +246,27 @@ export function useCarousel(cardCount: number): CarouselApi {
     ) => {
         const session = dragSessionsRef.current[section];
         if (!session || session.pointerId !== event.pointerId) return;
+
         if (event.buttons === 0) {
             cancelDrag(section, event.currentTarget, event.pointerId);
             return;
         }
-        const pageCount = getPageCount(itemsLength);
-        const currentPage = getCurrentPage(section, itemsLength);
+
+        const frame = frameRefs.current[section] || event.currentTarget;
+        if (!frame) return;
+
         const rawDelta = event.clientX - session.startX;
-        const isOverscrollingStart = currentPage === 0 && rawDelta > 0;
-        const isOverscrollingEnd = currentPage === pageCount - 1 && rawDelta < 0;
-        const nextOffset =
-            isOverscrollingStart || isOverscrollingEnd
-                ? rawDelta * 0.28
-                : rawDelta * 0.94;
-        session.lastOffset = nextOffset;
-        if (Math.abs(rawDelta) > 6) {
+        if (Math.abs(rawDelta) > 5) {
             if (!session.moved) {
                 session.moved = true;
-                if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                }
                 setSectionDragging(section, true);
             }
         }
-        if (!session.moved) return;
-        scheduleSectionTransform(section, currentPage, nextOffset);
+
+        if (session.moved) {
+            // Smoothly update the container scroll position
+            frame.scrollLeft = session.startScrollLeft - rawDelta;
+        }
     };
 
     const finishDrag = (
@@ -285,35 +276,21 @@ export function useCarousel(cardCount: number): CarouselApi {
     ) => {
         const session = dragSessionsRef.current[section];
         if (!session || session.pointerId !== event.pointerId) return;
+
+        const frame = frameRefs.current[section] || event.currentTarget;
+        if (frame && frame.hasPointerCapture(event.pointerId)) {
+            try {
+                frame.releasePointerCapture(event.pointerId);
+            } catch (err) {
+                // Ignore any release capture errors
+            }
+        }
+
         delete dragSessionsRef.current[section];
-        clearSectionAnimationFrame(section);
-        pendingTransformsRef.current[section] = undefined;
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-            event.currentTarget.releasePointerCapture(event.pointerId);
-        }
-        if (!session.moved) return;
-        setSectionDragging(section, false);
-        const pageCount = getPageCount(itemsLength);
-        const currentPage = getCurrentPage(section, itemsLength);
-        const frameWidth =
-            frameRefs.current[section]?.clientWidth ?? event.currentTarget.clientWidth;
-        const threshold = Math.max(56, frameWidth * 0.14);
-        const direction =
-            Math.abs(session.lastOffset) >= threshold
-                ? session.lastOffset < 0
-                    ? 1
-                    : -1
-                : 0;
-        const targetPage = Math.max(
-            0,
-            Math.min(pageCount - 1, currentPage + direction),
-        );
-        snapSectionTransform(section, targetPage);
-        if (targetPage !== currentPage) {
-            moveSectionPage(section, itemsLength, direction as -1 | 1);
-        }
+        
         if (session.moved) {
-            clickSuppressionRef.current[section] = Date.now() + 220;
+            setSectionDragging(section, false);
+            clickSuppressionRef.current[section] = Date.now() + 200;
         }
     };
 

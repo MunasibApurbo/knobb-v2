@@ -164,7 +164,6 @@ export default function LikedSongsPage() {
           } : undefined}
           label="Playlist"
           title="Liked Songs"
-          body={<p>Your saved tracks.</p>}
           meta={
             <>
               <span className="detail-chip">

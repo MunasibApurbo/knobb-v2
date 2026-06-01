@@ -2,14 +2,19 @@ import { useEffect, useMemo, useState } from "react";
 
 import type { HomeAlbum, HomeArtist } from "@/hooks/data/useHomeFeeds";
 import {
-  getAlbumTracks,
   getTidalImageUrl,
-  searchAlbums,
-  searchArtists,
-  searchTracks,
+  TidalAlbum,
+  TidalArtist,
+  TidalPlaylist,
 } from "@/lib/api/musicApi";
-import type { TidalAlbum, TidalArtist } from "@/lib/api/musicApi";
-import { tidalTrackToAppTrack } from "@/lib/api/musicApiTransforms";
+import {
+  getQobuzAlbumWithTracks,
+  searchQobuzAlbums,
+  searchQobuzArtists,
+  searchQobuzPlaylists,
+  searchQobuzTracks,
+  qobuzTrackToAppTrack,
+} from "@/lib/api/qobuzCatalogApi";
 import { BROWSE_GENRES } from "@/lib/api/browseGenres";
 import { fetchEditorsPicks } from "@/lib/api/editorsPicks";
 import type { Track } from "@/types/music";
@@ -26,6 +31,13 @@ export type BrowseHotNewSection =
       title: string;
       type: "genres";
       items: BrowseGenre[];
+      source: "tidal-api" | "monochrome" | "recommendations";
+    }
+  | {
+      id: string;
+      title: string;
+      type: "playlists";
+      items: HomePlaylist[];
       source: "tidal-api" | "monochrome" | "recommendations";
     }
   | {
@@ -55,7 +67,16 @@ export type BrowseHotNewSection =
       type: "videos";
       items: Track[];
       source: "tidal-api" | "monochrome" | "recommendations";
-    };
+};
+
+export type HomePlaylist = {
+  id: number | string;
+  title: string;
+  description: string;
+  trackCount: number;
+  coverUrl: string;
+  source?: "qobuz" | "youtube-music";
+};
 
 type UseBrowseHotNewOptions = {
   baseLoaded: boolean;
@@ -70,12 +91,14 @@ const DISCOVERY_SECTION_DEFINITIONS: Array<{
   id: string;
   title: string;
   query: string;
-  type: "albums" | "artists" | "tracks";
+  type: "albums" | "artists" | "tracks" | "playlists";
 }> = [
   { id: "catalog-pop-radar", title: "Pop Radar", query: "pop hits 2026", type: "albums" },
   { id: "catalog-indie-now", title: "Indie Now", query: "indie alternative essentials", type: "albums" },
   { id: "catalog-global-pulse", title: "Global Pulse", query: "global music hits", type: "tracks" },
   { id: "catalog-electronic-radar", title: "Electronic Radar", query: "dance electronic club hits", type: "artists" },
+  { id: "catalog-qobuz-playlists", title: "Qobuz Playlists", query: "qobuz top 20", type: "playlists" },
+  { id: "catalog-hi-res-curated", title: "Hi-Res Curated", query: "hi-res masters", type: "playlists" },
 ];
 
 function dedupeTracks(tracks: Track[]) {
@@ -92,8 +115,8 @@ async function loadNewReleaseTracks(albums: HomeAlbum[]) {
   const selected = albums.slice(0, 12);
   const settled = await Promise.allSettled(
     selected.map(async (album) => {
-      const result = await getAlbumTracks(album.id);
-      return result.slice(0, 4).map((track) => tidalTrackToAppTrack(track));
+      const result = await getQobuzAlbumWithTracks(album.id);
+      return result.tracks.slice(0, 4).map((track) => qobuzTrackToAppTrack(track));
     }),
   );
 
@@ -194,7 +217,7 @@ function mapAlbumToHomeAlbum(album: TidalAlbum): HomeAlbum {
     artistId: album.artist?.id || album.artists?.[0]?.id,
     coverUrl: getTidalImageUrl(album.cover, "750x750"),
     releaseDate: album.releaseDate,
-    source: "tidal",
+    source: "qobuz",
   };
 }
 
@@ -203,7 +226,18 @@ function mapArtistToHomeArtist(artist: TidalArtist): HomeArtist {
     id: artist.id,
     name: artist.name,
     imageUrl: artist.picture ? getTidalImageUrl(artist.picture, "750x750") : "/placeholder.svg",
-    source: "tidal",
+    source: "qobuz",
+  };
+}
+
+function mapPlaylistToHomePlaylist(playlist: TidalPlaylist): HomePlaylist {
+  return {
+    id: playlist.uuid,
+    title: playlist.title,
+    description: playlist.description || "",
+    trackCount: playlist.numberOfTracks || 0,
+    coverUrl: playlist.squareImage || playlist.image || "/placeholder.svg",
+    source: "qobuz",
   };
 }
 
@@ -211,7 +245,7 @@ async function buildGenreDiscoverySections() {
   const settled = await Promise.allSettled(
     DISCOVERY_SECTION_DEFINITIONS.map(async (definition) => {
       if (definition.type === "albums") {
-        const albums = await searchAlbums(definition.query, 18);
+        const albums = await searchQobuzAlbums(definition.query, 18);
         return {
           id: definition.id,
           title: definition.title,
@@ -222,7 +256,7 @@ async function buildGenreDiscoverySections() {
       }
 
       if (definition.type === "artists") {
-        const artists = await searchArtists(definition.query, 18);
+        const artists = await searchQobuzArtists(definition.query, 18);
         return {
           id: definition.id,
           title: definition.title,
@@ -232,12 +266,23 @@ async function buildGenreDiscoverySections() {
         };
       }
 
-      const tracks = await searchTracks(definition.query, 24);
+      if (definition.type === "playlists") {
+        const playlists = await searchQobuzPlaylists(definition.query, 18);
+        return {
+          id: definition.id,
+          title: definition.title,
+          type: "playlists" as const,
+          items: playlists.map(mapPlaylistToHomePlaylist).slice(0, 18),
+          source: "recommendations" as const,
+        };
+      }
+
+      const tracks = await searchQobuzTracks(definition.query, 24);
       return {
         id: definition.id,
         title: definition.title,
         type: "tracks" as const,
-        items: dedupeTracks(tracks.map((track) => tidalTrackToAppTrack(track))).slice(0, 24),
+        items: dedupeTracks(tracks.map((track) => qobuzTrackToAppTrack(track))).slice(0, 24),
         source: "recommendations" as const,
       };
     }),
@@ -385,6 +430,7 @@ export function useBrowseHotNew({
 
   return {
     error,
+    enhancedLoaded,
     loaded: sections.length > 0 || editorsLoaded || (baseLoaded && enhancedLoaded),
     sections,
   };

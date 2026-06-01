@@ -6,28 +6,30 @@ import SearchPage from "@/pages/discovery/SearchPage";
 
 const searchPageMocks = vi.hoisted(() => {
   type SettingsState = {
-    librarySource: "tidal" | "youtube-music";
+    librarySource: "qobuz" | "youtube-music";
   };
 
   const listeners = new Set<() => void>();
   let settingsState: SettingsState = {
-    librarySource: "tidal",
+    librarySource: "qobuz",
   };
 
   const emit = () => {
     listeners.forEach((listener) => listener());
   };
 
-  const tidalTrack: Track = {
-    id: "tidal-track-1",
-    title: "Tidal Song",
-    artist: "Tidal Artist",
-    album: "Tidal Album",
-    duration: 201,
-    year: 2024,
-    coverUrl: "/tidal-song.jpg",
-    canvasColor: "210 70% 50%",
-    source: "tidal",
+  const qobuzTrack: Track = {
+    id: "qobuz-track-1",
+    sourceId: "123456",
+    title: "Qobuz Song",
+    artist: "Qobuz Artist",
+    album: "Qobuz Album",
+    albumId: "qobuz-album-slug",
+    duration: 205,
+    year: 2025,
+    coverUrl: "/qobuz-song.jpg",
+    canvasColor: "28 74% 48%",
+    source: "qobuz",
   };
 
   const youtubeTrack: Track = {
@@ -43,21 +45,6 @@ const searchPageMocks = vi.hoisted(() => {
     source: "youtube-music",
   };
 
-  const createTidalResults = () => ({
-    topResult: null,
-    rankedResults: [],
-    tracks: [tidalTrack],
-    videos: [],
-    artists: [{
-      id: 1001,
-      name: "Tidal Artist",
-      imageUrl: "/tidal-artist.jpg",
-      source: "tidal" as const,
-    }],
-    albums: [],
-    playlists: [],
-  });
-
   const createYoutubeResults = () => ({
     topResult: null,
     rankedResults: [],
@@ -65,6 +52,28 @@ const searchPageMocks = vi.hoisted(() => {
     videos: [],
     artists: [],
     albums: [],
+    playlists: [],
+  });
+
+  const createQobuzResults = () => ({
+    topResult: null,
+    rankedResults: [],
+    tracks: [qobuzTrack],
+    videos: [],
+    artists: [{
+      id: "qobuz-artist-1",
+      name: "Qobuz Artist",
+      imageUrl: "/qobuz-artist.jpg",
+      source: "qobuz" as const,
+    }],
+    albums: [{
+      id: "qobuz-album-slug",
+      title: "Qobuz Album",
+      artist: "Qobuz Artist",
+      coverUrl: "/qobuz-album.jpg",
+      releaseDate: "2025-01-01",
+      source: "qobuz" as const,
+    }],
     playlists: [],
   });
 
@@ -84,9 +93,9 @@ const searchPageMocks = vi.hoisted(() => {
     auth: {
       user: null,
     },
-    tidalSearch: vi.fn(async () => createTidalResults()),
+    qobuzSearch: vi.fn(async () => createQobuzResults()),
     youtubeSearch: vi.fn(async () => createYoutubeResults()),
-    createTidalResults,
+    createQobuzResults,
     createYoutubeResults,
     settingsStore: {
       subscribe(listener: () => void) {
@@ -96,13 +105,13 @@ const searchPageMocks = vi.hoisted(() => {
       getSnapshot() {
         return settingsState;
       },
-      setLibrarySource(source: "tidal" | "youtube-music") {
+      setLibrarySource(source: "qobuz" | "youtube-music") {
         if (settingsState.librarySource === source) return;
         settingsState = { librarySource: source };
         emit();
       },
       reset() {
-        settingsState = { librarySource: "tidal" };
+        settingsState = { librarySource: "qobuz" };
         listeners.clear();
       },
     },
@@ -144,12 +153,12 @@ vi.mock("@/hooks/media/useResolvedArtistImage", () => ({
   useResolvedArtistImage: (_artistId: number | undefined, imageUrl?: string) => imageUrl,
 }));
 
-vi.mock("@/lib/api/tidalReferenceSearch", () => ({
-  searchTidalReference: (...args: unknown[]) => searchPageMocks.tidalSearch(...args),
-}));
-
 vi.mock("@/lib/api/youtubeMusicApi", () => ({
   searchYoutubeMusicReference: (...args: unknown[]) => searchPageMocks.youtubeSearch(...args),
+}));
+
+vi.mock("@/lib/api/qobuzReferenceSearch", () => ({
+  searchQobuzReference: (...args: unknown[]) => searchPageMocks.qobuzSearch(...args),
 }));
 
 vi.mock("@/lib/api/musicApi", () => ({
@@ -166,7 +175,9 @@ vi.mock("@/lib/track/trackIdentity", () => ({
 
 vi.mock("@/lib/ui/mediaNavigation", () => ({
   buildAlbumPath: vi.fn(() => "/album/test"),
-  buildArtistPath: vi.fn(() => "/artist/test"),
+  buildArtistPath: vi.fn((_artistId: number | string, artistName: string, source?: string) => (
+    source === "qobuz" ? `/search?q=${encodeURIComponent(artistName)}` : "/artist/test"
+  )),
 }));
 
 vi.mock("sonner", () => ({
@@ -229,9 +240,9 @@ describe("SearchPage", () => {
     searchPageMocks.player.playArtist.mockReset();
     searchPageMocks.favoriteArtists.isFavorite.mockClear();
     searchPageMocks.favoriteArtists.toggleFavorite.mockClear();
-    searchPageMocks.tidalSearch.mockReset();
+    searchPageMocks.qobuzSearch.mockReset();
     searchPageMocks.youtubeSearch.mockReset();
-    searchPageMocks.tidalSearch.mockImplementation(async () => searchPageMocks.createTidalResults());
+    searchPageMocks.qobuzSearch.mockImplementation(async () => searchPageMocks.createQobuzResults());
     searchPageMocks.youtubeSearch.mockImplementation(async () => searchPageMocks.createYoutubeResults());
   });
 
@@ -243,6 +254,34 @@ describe("SearchPage", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "YT Song" })).toBeInTheDocument();
     });
+  });
+
+  it("renders Qobuz tracks and album cover results when the Qobuz source is active", async () => {
+    renderSearchPage("/search?q=meghdol");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Qobuz" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Qobuz Song" })).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole("img", { name: "Qobuz Album" })).toHaveAttribute("src", "/qobuz-album.jpg");
+  });
+
+  it("falls back to search when opening a Qobuz artist result", async () => {
+    const { buildArtistPath } = await import("@/lib/ui/mediaNavigation");
+
+    renderSearchPage("/search?q=meghdol");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Qobuz" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Open artist profile for Qobuz Artist" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Open artist profile for Qobuz Artist" }));
+
+    expect(buildArtistPath).toHaveBeenCalledWith("qobuz-artist-1", "Qobuz Artist", "qobuz");
   });
 
   it("falls back to the YouTube Music empty state when the proxy request fails", async () => {
@@ -263,14 +302,14 @@ describe("SearchPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("renders the top TIDAL artist result as an accessible profile row", async () => {
+  it("renders the top Qobuz artist result as an accessible profile row", async () => {
     renderSearchPage("/search?q=girl");
 
     await waitFor(() => {
-      expect(screen.getByText("Tidal Artist")).toBeInTheDocument();
+      expect(screen.getAllByText("Qobuz Artist").length).toBeGreaterThan(0);
     });
 
-    expect(screen.getByRole("button", { name: "Open artist profile for Tidal Artist" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open artist profile for Qobuz Artist" })).toBeInTheDocument();
   });
 });
 
@@ -285,23 +324,23 @@ describe("SearchPage source tabs", () => {
     searchPageMocks.player.playArtist.mockReset();
     searchPageMocks.favoriteArtists.isFavorite.mockClear();
     searchPageMocks.favoriteArtists.toggleFavorite.mockClear();
-    searchPageMocks.tidalSearch.mockReset();
-    searchPageMocks.tidalSearch.mockImplementation(async () => searchPageMocks.createTidalResults());
+    searchPageMocks.qobuzSearch.mockReset();
+    searchPageMocks.qobuzSearch.mockImplementation(async () => searchPageMocks.createQobuzResults());
     searchPageMocks.youtubeSearch.mockReset();
     searchPageMocks.youtubeSearch.mockImplementation(async () => searchPageMocks.createYoutubeResults());
   });
 
-  it("restores the last TIDAL result tab after toggling to YouTube Music and back", async () => {
+  it("restores the last Qobuz result tab after toggling to YouTube Music and back", async () => {
     renderSearchPage();
 
     await waitFor(() => {
-      expect(screen.getByText("Tidal Artist")).toBeInTheDocument();
+      expect(screen.getAllByText("Qobuz Artist").length).toBeGreaterThan(0);
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Profiles" }));
 
     await waitFor(() => {
-      expect(screen.queryByRole("button", { name: "Tidal Song" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Qobuz Song" })).not.toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole("tab", { name: "YT Music" }));
@@ -310,13 +349,13 @@ describe("SearchPage source tabs", () => {
       expect(screen.getByText("YT Song")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("tab", { name: "TIDAL" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Qobuz" }));
 
     await waitFor(() => {
-      expect(screen.getByText("Tidal Artist")).toBeInTheDocument();
+      expect(screen.getAllByText("Qobuz Artist").length).toBeGreaterThan(0);
     });
 
-    expect(screen.queryByRole("button", { name: "Tidal Song" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Qobuz Song" })).not.toBeInTheDocument();
   });
 
   it("switches the visible source immediately when YT Music is selected", async () => {
@@ -325,7 +364,7 @@ describe("SearchPage source tabs", () => {
     renderSearchPage();
 
     await waitFor(() => {
-      expect(screen.getByText("Tidal Artist")).toBeInTheDocument();
+      expect(screen.getAllByText("Qobuz Artist").length).toBeGreaterThan(0);
     });
 
     fireEvent.click(screen.getByRole("tab", { name: "YT Music" }));
@@ -359,7 +398,7 @@ describe("SearchPage source tabs", () => {
     renderSearchPage();
 
     await waitFor(() => {
-      expect(screen.getByText("Tidal Artist")).toBeInTheDocument();
+      expect(screen.getAllByText("Qobuz Artist").length).toBeGreaterThan(0);
     });
 
     fireEvent.click(screen.getByRole("tab", { name: "YT Music" }));

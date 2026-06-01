@@ -590,6 +590,8 @@ export default function SettingsPage() {
     setTextScale,
     uiScale,
     setUiScale,
+    sidebarStyle,
+    setSidebarStyle,
   } = useSettings();
 
   const { localFiles, totalBytes } = useLocalFiles();
@@ -1226,6 +1228,13 @@ export default function SettingsPage() {
     t("settings.libraryCardStyleCover"),
     t("settings.libraryCardStyleList"),
   );
+  const sidebarStyleRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.sidebarStyle"),
+    t("settings.sidebarStyleDescription"),
+    t("settings.sidebarStyleClassic"),
+    t("settings.sidebarStyleArtwork"),
+  );
   const rightPanelStyleRowMatch = matchesSearchQuery(
     normalizedSettingsSearchQuery,
     t("settings.rightPanelStyle"),
@@ -1354,6 +1363,7 @@ export default function SettingsPage() {
     || pageDensityRowMatch
     || fontRowMatch
     || showScrollbarRowMatch
+    || sidebarStyleRowMatch
     || rightPanelStyleRowMatch
     || rightPanelAutoOpenRowMatch
     || bottomPlayerStyleRowMatch
@@ -1934,6 +1944,22 @@ export default function SettingsPage() {
                       options={[
                         { value: "yes", label: t("settings.optionYes") },
                         { value: "no", label: t("settings.optionNo") },
+                      ]}
+                    />
+                  }
+                />
+              ) : null}
+              {displaySectionTitleMatch || sidebarStyleRowMatch ? (
+                <Row
+                  title={t("settings.sidebarStyle")}
+                  description={t("settings.sidebarStyleDescription")}
+                  action={
+                    <SelectControl
+                      value={sidebarStyle}
+                      onChange={(value) => setSidebarStyle(value as typeof sidebarStyle)}
+                      options={[
+                        { value: "classic", label: t("settings.sidebarStyleClassic") },
+                        { value: "artwork", label: t("settings.sidebarStyleArtwork") },
                       ]}
                     />
                   }

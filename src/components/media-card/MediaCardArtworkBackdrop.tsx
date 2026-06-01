@@ -32,6 +32,7 @@ export function MediaCardArtworkBackdrop({
             src={artworkUrl}
             alt=""
             loading={isPriority ? "eager" : "lazy"}
+            fetchPriority={isPriority ? "low" : "auto"}
             decoding="async"
             className={imageClassName}
           />
