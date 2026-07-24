@@ -11,11 +11,15 @@ const authMocks = vi.hoisted(() => ({
 
 const settingsMocks = vi.hoisted(() => ({
   values: {
-    discordPresenceEnabled: false,
+    accentSource: "dynamic" as const,
     librarySource: "all",
     rightPanelAutoOpen: "never" as const,
     rightPanelDefaultTab: "queue" as const,
   },
+}));
+
+const playerAppearanceMocks = vi.hoisted(() => ({
+  applyTrackAccent: vi.fn(() => () => {}),
 }));
 
 const toastMocks = vi.hoisted(() => ({
@@ -76,23 +80,6 @@ const playbackEnvironmentMocks = vi.hoisted(() => ({
   isPublishedRuntimeHost: vi.fn(() => false),
 }));
 
-const discordPresenceMocks = vi.hoisted(() => {
-  const state = {
-    listener: null as (() => void) | null,
-    syncDiscordPresence: vi.fn(async () => {}),
-    subscribeToDiscordPresenceBridge: vi.fn((listener: () => void) => {
-      state.listener = listener;
-      return () => {
-        if (state.listener === listener) {
-          state.listener = null;
-        }
-      };
-    }),
-  };
-
-  return state;
-});
-
 const discordWebhookMocks = vi.hoisted(() => {
   const state = {
     listener: null as (() => void) | null,
@@ -118,6 +105,10 @@ vi.mock("@/contexts/AuthContext", () => ({
 
 vi.mock("@/contexts/SettingsContext", () => ({
   useSettings: () => settingsMocks.values,
+}));
+
+vi.mock("@/contexts/player/playerAppearance", () => ({
+  applyTrackAccent: playerAppearanceMocks.applyTrackAccent,
 }));
 
 vi.mock("@/lib/toast", () => ({
@@ -148,11 +139,6 @@ vi.mock("@/lib/profilePreferences", () => ({
 
 vi.mock("@/lib/appDiagnostics", () => ({
   pushAppDiagnostic: vi.fn(),
-}));
-
-vi.mock("@/lib/discordPresence", () => ({
-  subscribeToDiscordPresenceBridge: discordPresenceMocks.subscribeToDiscordPresenceBridge,
-  syncDiscordPresence: discordPresenceMocks.syncDiscordPresence,
 }));
 
 vi.mock("@/lib/discordWebhookPresence", () => ({
@@ -318,6 +304,20 @@ function buildYoutubeTrack(id: string, title: string, sourceId: string): Track {
   };
 }
 
+function buildYoutubeTrackWithoutSourceId(id: string, title: string): Track {
+  return {
+    id,
+    title,
+    artist: "Artist",
+    album: "Album",
+    duration: 245,
+    year: 2025,
+    coverUrl: "https://example.com/cover.jpg",
+    canvasColor: "0 0% 0%",
+    source: "youtube-music",
+  };
+}
+
 function wrapper({ children }: { children: ReactNode }) {
   return <PlayerProvider>{children}</PlayerProvider>;
 }
@@ -343,11 +343,13 @@ describe("PlayerProvider playback concurrency", () => {
       window.localStorage?.removeItem?.(key);
       window.sessionStorage?.removeItem?.(key);
     }
-    settingsMocks.values.discordPresenceEnabled = false;
+    settingsMocks.values.accentSource = "dynamic";
     settingsMocks.values.librarySource = "all";
     settingsMocks.values.rightPanelAutoOpen = "never";
     settingsMocks.values.rightPanelDefaultTab = "queue";
     authMocks.user = null;
+    playerAppearanceMocks.applyTrackAccent.mockReset();
+    playerAppearanceMocks.applyTrackAccent.mockImplementation(() => () => {});
     toastMocks.showErrorToast.mockReset();
     toastMocks.showInfoToast.mockReset();
     runtimeModuleMocks.getSupabaseClient.mockClear();
@@ -379,69 +381,10 @@ describe("PlayerProvider playback concurrency", () => {
     youtubeEmbedManagerMocks.warmup.mockImplementation(async () => {});
     playbackEnvironmentMocks.isPublishedRuntimeHost.mockReset();
     playbackEnvironmentMocks.isPublishedRuntimeHost.mockReturnValue(false);
-    discordPresenceMocks.listener = null;
-    discordPresenceMocks.syncDiscordPresence.mockReset();
-    discordPresenceMocks.syncDiscordPresence.mockImplementation(async () => {});
-    discordPresenceMocks.subscribeToDiscordPresenceBridge.mockClear();
     discordWebhookMocks.listener = null;
     discordWebhookMocks.syncDiscordWebhookPresence.mockReset();
     discordWebhookMocks.syncDiscordWebhookPresence.mockImplementation(async () => {});
     discordWebhookMocks.subscribeToDiscordWebhookSettings.mockClear();
-  });
-
-  it("re-syncs Discord presence when the bridge becomes available after playback has already started", async () => {
-    const engine = createEngineMock();
-
-    settingsMocks.values.discordPresenceEnabled = true;
-    runtimeModuleMocks.loadAudioEngineModule.mockResolvedValue({
-      getAudioEngine: () => engine,
-    });
-    runtimeModuleMocks.loadMusicApiModule.mockResolvedValue({
-      getPlaybackSourceWithQuality: vi.fn(async () => ({
-        capability: "HIGH" as const,
-        quality: "HIGH" as const,
-        source: {
-          type: "direct" as const,
-          url: "https://example.com/presence-track.m4a",
-        },
-      })),
-      getVideoPlaybackSource: vi.fn(),
-      invalidateTrackStreamCache: vi.fn(),
-    });
-
-    const { result } = renderHook(() => usePlayer(), { wrapper });
-    const track = buildTrack("discord-presence-track", "Presence Track", 909);
-
-    act(() => {
-      result.current.play(track, [track]);
-    });
-
-    await waitFor(() => {
-      expect(result.current.isPlaying).toBe(true);
-    });
-
-    await waitFor(() => {
-      expect(discordPresenceMocks.syncDiscordPresence).toHaveBeenCalledWith(expect.objectContaining({
-        enabled: true,
-        track: expect.objectContaining({ id: "discord-presence-track" }),
-      }));
-    });
-
-    const syncCallsBeforeBridgeReady = discordPresenceMocks.syncDiscordPresence.mock.calls.length;
-
-    act(() => {
-      discordPresenceMocks.listener?.();
-    });
-
-    await waitFor(() => {
-      expect(discordPresenceMocks.syncDiscordPresence.mock.calls.length).toBeGreaterThan(syncCallsBeforeBridgeReady);
-    });
-
-    expect(discordPresenceMocks.syncDiscordPresence.mock.calls.at(-1)?.[0]).toMatchObject({
-      enabled: true,
-      track: expect.objectContaining({ id: "discord-presence-track" }),
-      isPlaying: true,
-    });
   });
 
   it("re-syncs Discord web sharing when the webhook settings change after playback has already started", async () => {
@@ -493,6 +436,48 @@ describe("PlayerProvider playback concurrency", () => {
     expect(discordWebhookMocks.syncDiscordWebhookPresence.mock.calls.at(-1)?.[0]).toMatchObject({
       track: expect.objectContaining({ id: "discord-webhook-track" }),
       isPlaying: true,
+    });
+  });
+
+  it("reapplies the current track accent when the accent source switches back to dynamic", async () => {
+    const engine = createEngineMock();
+    const track = buildTrack("accent-track", "Accent Track", 101);
+
+    settingsMocks.values.accentSource = "theme";
+    runtimeModuleMocks.loadAudioEngineModule.mockResolvedValue({
+      getAudioEngine: () => engine,
+    });
+    runtimeModuleMocks.loadMusicApiModule.mockResolvedValue({
+      getPlaybackSourceWithQuality: vi.fn(async () => ({
+        capability: "HIGH" as const,
+        quality: "HIGH" as const,
+        source: {
+          type: "direct" as const,
+          url: "https://example.com/accent-track.m4a",
+        },
+      })),
+      getVideoPlaybackSource: vi.fn(),
+      invalidateTrackStreamCache: vi.fn(),
+    });
+
+    const { result, rerender } = renderHook(() => usePlayer(), { wrapper });
+
+    await act(async () => {
+      result.current.play(track, [track]);
+    });
+
+    await waitFor(() => {
+      expect(result.current.currentTrack?.id).toBe(track.id);
+    });
+
+    playerAppearanceMocks.applyTrackAccent.mockClear();
+    settingsMocks.values.accentSource = "dynamic";
+    rerender();
+
+    await waitFor(() => {
+      expect(playerAppearanceMocks.applyTrackAccent).toHaveBeenCalledWith(
+        expect.objectContaining({ id: track.id }),
+      );
     });
   });
 
@@ -1209,11 +1194,11 @@ describe("PlayerProvider playback concurrency", () => {
     });
     youtubeMusicMocks.getYoutubeMusicVideoPlaybackSource.mockResolvedValue({
       type: "direct",
-      url: "/api/youtube-music?action=video-stream&id=video-123&quality=1080P",
+      url: "/api/youtube-music?action=video-stream&id=ytvid12345A&quality=1080P",
     });
 
     const { result } = renderHook(() => usePlayer(), { wrapper });
-    const track = buildYoutubeVideoTrack("yt-native", "Native YouTube Video", "video-123");
+    const track = buildYoutubeVideoTrack("yt-native", "Native YouTube Video", "ytvid12345A");
 
     act(() => {
       result.current.play(track, [track]);
@@ -1223,7 +1208,7 @@ describe("PlayerProvider playback concurrency", () => {
       expect(engine.load).toHaveBeenCalledWith(
         {
           type: "direct",
-          url: "/api/youtube-music?action=video-stream&id=video-123&quality=1080P",
+          url: "/api/youtube-music?action=video-stream&id=ytvid12345A&quality=1080P",
         },
         0,
         1,
@@ -1248,14 +1233,14 @@ describe("PlayerProvider playback concurrency", () => {
     });
 
     const { result } = renderHook(() => usePlayer(), { wrapper });
-    const track = buildYoutubeVideoTrack("yt-native-published", "Published Host YouTube Video", "video-999");
+    const track = buildYoutubeVideoTrack("yt-native-published", "Published Host YouTube Video", "pubvid12345");
 
     act(() => {
       result.current.play(track, [track]);
     });
 
     await waitFor(() => {
-      expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("video-999", { autoplay: true });
+      expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("pubvid12345", { autoplay: true });
       expect(result.current.playbackMode).toBe("youtube-embed");
       expect(result.current.currentTrack?.id).toBe("yt-native-published");
       expect(result.current.isPlaying).toBe(true);
@@ -1278,14 +1263,14 @@ describe("PlayerProvider playback concurrency", () => {
     });
 
     const { result } = renderHook(() => usePlayer(), { wrapper });
-    const track = buildYoutubeTrack("yt-embed", "Embedded YouTube Track", "video-456");
+    const track = buildYoutubeTrack("yt-embed", "Embedded YouTube Track", "embtrk12345");
 
     act(() => {
       result.current.play(track, [track]);
     });
 
     await waitFor(() => {
-      expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("video-456", { autoplay: true });
+      expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("embtrk12345", { autoplay: true });
       expect(result.current.playbackMode).toBe("youtube-embed");
       expect(result.current.currentTrack?.id).toBe("yt-embed");
       expect(result.current.isPlaying).toBe(true);
@@ -1294,6 +1279,47 @@ describe("PlayerProvider playback concurrency", () => {
 
     expect(engine.load).not.toHaveBeenCalled();
     expect(engine.pause).toHaveBeenCalled();
+  });
+
+  it("resolves published-host YouTube Music tracks without source ids onto embed playback", async () => {
+    const engine = createEngineMock();
+    playbackEnvironmentMocks.isPublishedRuntimeHost.mockReturnValue(true);
+    youtubeMusicMocks.searchYoutubeMusicReference.mockResolvedValue({
+      topResult: null,
+      rankedResults: [],
+      tracks: [buildYoutubeTrack("yt-fallback-match", "Embedded YouTube Track", "resolve1234")],
+      videos: [],
+      artists: [],
+      albums: [],
+      playlists: [],
+    });
+
+    runtimeModuleMocks.loadAudioEngineModule.mockResolvedValue({
+      getAudioEngine: () => engine,
+    });
+    runtimeModuleMocks.loadMusicApiModule.mockResolvedValue({
+      getPlaybackSourceWithQuality: vi.fn(),
+      getVideoPlaybackSource: vi.fn(),
+      invalidateTrackStreamCache: vi.fn(),
+    });
+
+    const { result } = renderHook(() => usePlayer(), { wrapper });
+    const track = buildYoutubeTrackWithoutSourceId("yt-embed-no-source", "Embedded YouTube Track");
+
+    act(() => {
+      result.current.play(track, [track]);
+    });
+
+    await waitFor(() => {
+      expect(youtubeMusicMocks.searchYoutubeMusicReference).toHaveBeenCalledWith("Artist Embedded YouTube Track");
+      expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("resolve1234", { autoplay: true });
+      expect(result.current.playbackMode).toBe("youtube-embed");
+      expect(result.current.currentTrack?.id).toBe("yt-embed-no-source");
+      expect(result.current.currentTrack?.sourceId).toBe("resolve1234");
+      expect(result.current.isPlaying).toBe(true);
+    });
+
+    expect(engine.load).not.toHaveBeenCalled();
   });
 
   it("does not fall back to native playback when published-host YouTube embed playback errors", async () => {
@@ -1312,14 +1338,14 @@ describe("PlayerProvider playback concurrency", () => {
     });
 
     const { result } = renderHook(() => usePlayer(), { wrapper });
-    const track = buildYoutubeTrack("yt-embed-fallback", "Embed Fallback Track", "video-embed-fallback");
+    const track = buildYoutubeTrack("yt-embed-fallback", "Embed Fallback Track", "fbtrack123A");
 
     act(() => {
       result.current.play(track, [track]);
     });
 
     await waitFor(() => {
-      expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("video-embed-fallback", { autoplay: true });
+      expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("fbtrack123A", { autoplay: true });
       expect(result.current.playbackMode).toBe("youtube-embed");
     });
 
@@ -1343,7 +1369,7 @@ describe("PlayerProvider playback concurrency", () => {
     playbackEnvironmentMocks.isPublishedRuntimeHost.mockReturnValue(true);
 
     const { result } = renderHook(() => usePlayer(), { wrapper });
-    const track = buildYoutubeTrack("yt-warm", "Warm YouTube Track", "video-warm");
+    const track = buildYoutubeTrack("yt-warm", "Warm YouTube Track", "warmid12345");
 
     act(() => {
       result.current.warmTrackPlayback(track);
@@ -1369,14 +1395,14 @@ describe("PlayerProvider playback concurrency", () => {
     });
 
     const { result } = renderHook(() => usePlayer(), { wrapper });
-    const track = buildYoutubeVideoTrack("yt-embed-video", "Embedded YouTube Video", "video-789");
+    const track = buildYoutubeVideoTrack("yt-embed-video", "Embedded YouTube Video", "embvid12345");
 
     act(() => {
       result.current.play(track, [track]);
     });
 
     await waitFor(() => {
-      expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("video-789", { autoplay: true });
+      expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("embvid12345", { autoplay: true });
       expect(result.current.playbackMode).toBe("youtube-embed");
       expect(result.current.currentTrack?.id).toBe("yt-embed-video");
       expect(result.current.isPlaying).toBe(true);
@@ -1389,7 +1415,7 @@ describe("PlayerProvider playback concurrency", () => {
 
   it("restores persisted YouTube tracks through embed playback on published hosts", async () => {
     const engine = createEngineMock();
-    const track = buildYoutubeTrack("yt-restore", "Restored YouTube Track", "video-restore");
+    const track = buildYoutubeTrack("yt-restore", "Restored YouTube Track", "restore1234");
     const storage = new Map<string, string>();
     const originalLocalStorage = window.localStorage;
     playbackEnvironmentMocks.isPublishedRuntimeHost.mockReturnValue(true);
@@ -1435,12 +1461,89 @@ describe("PlayerProvider playback concurrency", () => {
       const { result } = renderHook(() => usePlayer(), { wrapper });
 
       await waitFor(() => {
-        expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("video-restore", {
+        expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("restore1234", {
           autoplay: false,
           startSeconds: 32,
         });
         expect(result.current.playbackMode).toBe("youtube-embed");
         expect(result.current.currentTrack?.id).toBe("yt-restore");
+        expect(result.current.currentTrack?.sourceId).toBe("restore1234");
+        expect(result.current.isPlaying).toBe(false);
+      });
+
+      expect(engine.restore).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(window, "localStorage", {
+        configurable: true,
+        value: originalLocalStorage,
+      });
+    }
+  });
+
+  it("restores published-host YouTube tracks without source ids through embed fallback resolution", async () => {
+    const engine = createEngineMock();
+    const track = buildYoutubeTrackWithoutSourceId("yt-restore-fallback", "Restored Fallback Track");
+    const storage = new Map<string, string>();
+    const originalLocalStorage = window.localStorage;
+    playbackEnvironmentMocks.isPublishedRuntimeHost.mockReturnValue(true);
+    youtubeMusicMocks.searchYoutubeMusicReference.mockResolvedValue({
+      topResult: null,
+      rankedResults: [],
+      tracks: [buildYoutubeTrack("yt-restore-match", "Restored Fallback Track", "restfb12345")],
+      videos: [],
+      artists: [],
+      albums: [],
+      playlists: [],
+    });
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      value: {
+        clear: () => storage.clear(),
+        getItem: (key: string) => storage.get(key) ?? null,
+        key: (index: number) => Array.from(storage.keys())[index] ?? null,
+        get length() {
+          return storage.size;
+        },
+        removeItem: (key: string) => {
+          storage.delete(key);
+        },
+        setItem: (key: string, value: string) => {
+          storage.set(key, value);
+        },
+      },
+    });
+    try {
+      window.localStorage.setItem("player-state-v1", JSON.stringify({
+        currentTime: 32,
+        currentTrack: track,
+        duration: 245,
+        queue: [track],
+        repeat: "off",
+        rightPanelTab: "queue",
+        showRightPanel: false,
+        shuffle: false,
+        volume: 1,
+      }));
+
+      runtimeModuleMocks.loadAudioEngineModule.mockResolvedValue({
+        getAudioEngine: () => engine,
+      });
+      runtimeModuleMocks.loadMusicApiModule.mockResolvedValue({
+        getPlaybackSourceWithQuality: vi.fn(),
+        getVideoPlaybackSource: vi.fn(),
+        invalidateTrackStreamCache: vi.fn(),
+      });
+
+      const { result } = renderHook(() => usePlayer(), { wrapper });
+
+      await waitFor(() => {
+        expect(youtubeMusicMocks.searchYoutubeMusicReference).toHaveBeenCalledWith("Artist Restored Fallback Track");
+        expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("restfb12345", {
+          autoplay: false,
+          startSeconds: 32,
+        });
+        expect(result.current.playbackMode).toBe("youtube-embed");
+        expect(result.current.currentTrack?.sourceId).toBe("restfb12345");
         expect(result.current.isPlaying).toBe(false);
       });
 
@@ -1470,14 +1573,14 @@ describe("PlayerProvider playback concurrency", () => {
     });
 
     const { result } = renderHook(() => usePlayer(), { wrapper });
-    const track = buildYoutubeVideoTrack("yt-embed-sticky-panel", "Sticky Embed Video", "video-321");
+    const track = buildYoutubeVideoTrack("yt-embed-sticky-panel", "Sticky Embed Video", "sticky12345");
 
     act(() => {
       result.current.play(track, [track]);
     });
 
     await waitFor(() => {
-      expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("video-321", { autoplay: true });
+      expect(youtubeEmbedManagerMocks.load).toHaveBeenCalledWith("sticky12345", { autoplay: true });
       expect(result.current.playbackMode).toBe("youtube-embed");
       expect(result.current.currentTrack?.id).toBe("yt-embed-sticky-panel");
       expect(result.current.showRightPanel).toBe(true);
@@ -1603,7 +1706,7 @@ describe("PlayerProvider playback concurrency", () => {
     vi.mocked(youtubeMusicApi.getYoutubeMusicVideoPlaybackSource).mockImplementation(getYoutubeMusicVideoPlaybackSource);
 
     const { result } = renderHook(() => usePlayer(), { wrapper });
-    const track = buildYoutubeVideoTrack("yt-video", "YouTube Video", "video-123");
+    const track = buildYoutubeVideoTrack("yt-video", "YouTube Video", "ytvid12345A");
 
     act(() => {
       result.current.play(track, [track]);

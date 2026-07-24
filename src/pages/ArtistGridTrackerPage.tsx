@@ -594,7 +594,7 @@ export default function ArtistGridTrackerPage() {
                     </div>
                   </div>
 
-                  <div className="flex flex-col gap-4 px-4 py-4 md:px-6 md:py-5 xl:flex-row xl:items-center xl:justify-between">
+                  <div className="flex flex-col gap-4 px-4 py-4 md:px-6 md:py-5 2xl:flex-row 2xl:items-center 2xl:justify-between">
                     <div className="relative max-w-xl flex-1">
                       <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-white/38" />
                       <Input

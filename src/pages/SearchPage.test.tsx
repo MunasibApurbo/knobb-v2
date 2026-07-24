@@ -220,6 +220,51 @@ function renderSearchPage(initialEntry = "/search?q=girl") {
   );
 }
 
+describe("SearchPage", () => {
+  beforeEach(() => {
+    searchPageMocks.settingsStore.reset();
+    searchPageMocks.player.play.mockReset();
+    searchPageMocks.player.togglePlay.mockReset();
+    searchPageMocks.player.warmTrackPlayback.mockReset();
+    searchPageMocks.player.playArtist.mockReset();
+    searchPageMocks.favoriteArtists.isFavorite.mockClear();
+    searchPageMocks.favoriteArtists.toggleFavorite.mockClear();
+    searchPageMocks.tidalSearch.mockReset();
+    searchPageMocks.youtubeSearch.mockReset();
+    searchPageMocks.tidalSearch.mockImplementation(async () => searchPageMocks.createTidalResults());
+    searchPageMocks.youtubeSearch.mockImplementation(async () => searchPageMocks.createYoutubeResults());
+  });
+
+  it("renders YouTube Music search results when the source toggle is active", async () => {
+    renderSearchPage("/search?q=girl");
+
+    fireEvent.click(screen.getByRole("tab", { name: "YT Music" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "YT Song" })).toBeInTheDocument();
+    });
+  });
+
+  it("shows the YouTube Music proxy error instead of an empty-state message", async () => {
+    searchPageMocks.youtubeSearch.mockRejectedValue(
+      new Error("YouTube Music proxy is unavailable on this deployment: /api/youtube-music returned the app shell instead of JSON (HTTP 404)"),
+    );
+
+    renderSearchPage("/search?q=benche thakar gaan");
+
+    fireEvent.click(screen.getByRole("tab", { name: "YT Music" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("YouTube Music is unavailable on this publish.")).toBeInTheDocument();
+    });
+
+    expect(
+      screen.getByText(/returned the app shell instead of json/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No playable songs or music videos found.")).not.toBeInTheDocument();
+  });
+});
+
 describe("SearchPage source tabs", () => {
   beforeEach(() => {
     searchPageMocks.settingsStore.reset();

@@ -1401,6 +1401,44 @@ function normalizeArtistRef(artist) {
   return { id: id || undefined, name };
 }
 
+function normalizeMediaTypeLabel(value) {
+  return toPlainText(value)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function isVideoLikeMediaType(value) {
+  const normalized = normalizeMediaTypeLabel(value);
+  return normalized.includes("video");
+}
+
+function isYoutubeVideoResultItem(item, options = {}) {
+  if (!item) {
+    return false;
+  }
+
+  if (options.forceVideo === true || item.basic_info?.is_live_content === true) {
+    return true;
+  }
+
+  const mediaTypeCandidates = [
+    item.item_type,
+    item.type,
+    item.video_type,
+    item.videoType,
+    item.music_video_type,
+    item.musicVideoType,
+    item.basic_info?.type,
+    item.basic_info?.video_type,
+    item.basic_info?.videoType,
+    item.basic_info?.music_video_type,
+    item.basic_info?.musicVideoType,
+  ];
+
+  return mediaTypeCandidates.some((candidate) => isVideoLikeMediaType(candidate));
+}
+
 function normalizeTrackResult(item, options = {}) {
   if (!item) return null;
 
@@ -1454,11 +1492,7 @@ function normalizeTrackResult(item, options = {}) {
     replayGain: 0,
     peak: 1,
     mixes: null,
-    isVideo:
-      options.forceVideo === true ||
-      item.item_type === "video" ||
-      item.basic_info?.is_live_content === true ||
-      false,
+    isVideo: isYoutubeVideoResultItem(item, options),
     canvasColor: "220 70% 55%",
     isUnavailable: false,
   };
@@ -1547,7 +1581,7 @@ function normalizeRankedResult(item, options = {}) {
     return track ? { kind: "track", track } : null;
   }
 
-  if (item.item_type === "video" || options.forceVideo === true) {
+  if (isYoutubeVideoResultItem(item, { forceVideo: options.forceVideo })) {
     const track = normalizeTrackResult(item, { forceVideo: true });
     return track ? { kind: "video", track } : null;
   }
@@ -1588,7 +1622,8 @@ function normalizeTopResultCard(card) {
   const browseId = normalizeSourceId(endpoint?.browseId);
 
   if (videoId && title) {
-    const mediaType = subtitleParts[0]?.toLowerCase() || "";
+    const mediaType = subtitleParts[0] || "";
+    const isVideo = isVideoLikeMediaType(mediaType);
     const artist = subtitleParts[1] || "Unknown Artist";
     const durationText = subtitleParts.find((part) => /^\d+:\d{2}(?::\d{2})?$/.test(part)) || "";
     const normalized = normalizeTrackResult({
@@ -1600,8 +1635,8 @@ function normalizeTopResultCard(card) {
         seconds: parseDurationText(durationText),
       },
       thumbnails: thumbnailUrl ? [{ url: thumbnailUrl }] : [],
-      item_type: mediaType === "video" ? "video" : "song",
-    }, { forceVideo: mediaType === "video" });
+      item_type: isVideo ? "video" : "song",
+    }, { forceVideo: isVideo });
 
     if (!normalized) return null;
     return {
@@ -2117,7 +2152,7 @@ async function handleAction(action, params) {
         .map((item) => normalizeTrackResult(item))
         .filter((item) => item && item.isVideo !== true);
       const videos = getSearchResults(videoSearch || baseSearch, "videos")
-        .filter((item) => item?.item_type === "video")
+        .filter((item) => isYoutubeVideoResultItem(item))
         .map((item) => normalizeTrackResult(item, { forceVideo: true }))
         .filter(Boolean);
       const playlists = getSearchResults(playlistSearch || baseSearch, "community playlists")

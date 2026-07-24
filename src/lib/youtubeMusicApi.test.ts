@@ -25,6 +25,20 @@ describe("youtubeMusicApi", () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/api/youtube-music");
   });
 
+  it("surfaces a deployment-specific error when the API route resolves to the Knobb app shell", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValue(new Response(`<!doctype html><html><head><title>KNOBB</title></head><body><div id="root"></div></body></html>`, {
+        status: 404,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      }));
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(searchYoutubeMusicReference("benche thakar gaan")).rejects.toThrow(
+      "YouTube Music proxy is unavailable on this deployment: /api/youtube-music returned the app shell instead of JSON (HTTP 404)",
+    );
+  });
+
   it("surfaces a network error when the API route request fails", async () => {
     const fetchMock = vi.fn()
       .mockRejectedValue(new TypeError("Failed to fetch"));

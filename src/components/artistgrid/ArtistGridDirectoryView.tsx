@@ -116,7 +116,7 @@ export function ArtistGridDirectoryView({
     <div className="page-substack">
       {showBackButton ? (
         <section className={cn("page-panel px-5 py-5 md:px-6 md:py-6", PANEL_SURFACE_CLASS)}>
-          <div className="flex flex-col gap-8 xl:flex-row xl:items-end xl:justify-between">
+          <div className="flex flex-col gap-8 2xl:flex-row 2xl:items-end 2xl:justify-between">
             <div className="max-w-3xl">
               <button
                 type="button"
@@ -129,7 +129,7 @@ export function ArtistGridDirectoryView({
               <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/42">
                 ArtistGrid
               </p>
-              <h1 className="mt-2 text-[2.2rem] font-black tracking-tight text-white md:text-[3.3rem]">Unreleased Archives</h1>
+              <h1 className="mt-2 text-[2.2rem] font-black tracking-tight text-white md:text-[clamp(2.6rem,4vw,3.1rem)] 2xl:text-[3.3rem]">Unreleased Archives</h1>
             </div>
 
             <div className="flex flex-wrap gap-3">
@@ -148,7 +148,7 @@ export function ArtistGridDirectoryView({
 
       <section className={cn("page-panel overflow-hidden", PANEL_SURFACE_CLASS)}>
         <div className="px-4 py-4 md:px-6">
-          <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex flex-col gap-4 2xl:flex-row 2xl:items-center 2xl:justify-between">
             <div className="relative max-w-2xl flex-1">
               <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-white/38" />
               <Input

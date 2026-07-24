@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CheckCircle2, ExternalLink, HelpCircle, Loader2, Search, Shield } from "lucide-react";
+import { CheckCircle2, ExternalLink, Loader2, Search, Shield } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { DiscordConnectDialog } from "@/components/DiscordConnectDialog";
 import { VolumeBar } from "@/components/VolumeBar";
+import {
+  DESTRUCTIVE_OUTLINE_BUTTON_CLASS,
+  PANEL_SURFACE_CLASS,
+} from "@/components/ui/surfaceStyles";
 import {
   Dialog,
   DialogContent,
@@ -15,8 +18,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { PANEL_SURFACE_CLASS } from "@/components/ui/surfaceStyles";
 import { SettingsEqualizer } from "@/components/SettingsEqualizer";
+import { KeyboardShortcutsDialog } from "@/components/KeyboardShortcutsDialog";
 import { Switch } from "@/components/ui/switch";
 import { PageTransition } from "@/components/PageTransition";
 import { UtilityPageLayout, UtilityPagePanel } from "@/components/UtilityPageLayout";
@@ -31,10 +34,9 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { useLocalFiles } from "@/contexts/LocalFilesContext";
 import { usePlayer } from "@/contexts/PlayerContext";
 import { AudioQuality } from "@/contexts/player/playerTypes";
-import { DownloadFormat, useSettings } from "@/contexts/SettingsContext";
+import { useSettings } from "@/contexts/SettingsContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
-import { subscribeToDiscordPresenceBridge } from "@/lib/discordPresence";
 import { type AudioQualityOption, getAudioQualityOptions } from "@/lib/audioQuality";
 import {
   clearDiscordWebhookPresence,
@@ -51,7 +53,6 @@ import {
   setListenBrainzToken as persistListenBrainzToken,
   validateListenBrainzToken,
 } from "@/lib/externalScrobbling";
-import { getLocalDiscordPresenceBridgeStatus } from "@/lib/localDiscordPresenceBridge";
 import { clearMusicApiCache } from "@/lib/musicApi";
 import {
   getPlaybackDeviceId,
@@ -60,7 +61,6 @@ import {
   type PlaybackSessionSnapshot,
 } from "@/lib/playbackSessions";
 import { cn } from "@/lib/utils";
-import { DESTRUCTIVE_OUTLINE_BUTTON_CLASS } from "@/components/ui/surfaceStyles";
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -71,6 +71,21 @@ function formatBytes(bytes: number) {
 
 function normalizeSearchValue(value: string) {
   return value.trim().toLowerCase();
+}
+
+const PLAYBACK_SPEED_VALUES = [0.8, 1, 1.25, 1.5, 2] as const;
+const SLEEP_TIMER_MINUTES = [0, 5, 10, 15, 20, 30, 45, 60] as const;
+
+function findClosestNumericValue(value: number, options: readonly number[]) {
+  if (options.length === 0) return value;
+  return options.reduce((closest, option) =>
+    Math.abs(option - value) < Math.abs(closest - value) ? option : closest
+  );
+}
+
+function formatPlaybackSpeed(value: number) {
+  const rounded = Math.round(value * 100) / 100;
+  return Number.isInteger(rounded) ? `${rounded.toFixed(0)}x` : `${rounded}x`;
 }
 
 type BrowserStorageSnapshot = {
@@ -124,13 +139,7 @@ function Section({
   return (
     <section className="space-y-2">
       <h2 className="px-1 py-1 text-xl font-bold text-foreground">{title}</h2>
-      <UtilityPagePanel
-        className={cn(
-          "overflow-hidden",
-        )}
-      >
-        {children}
-      </UtilityPagePanel>
+      <UtilityPagePanel className="overflow-hidden">{children}</UtilityPagePanel>
     </section>
   );
 }
@@ -231,6 +240,56 @@ function ToggleControl({
   );
 }
 
+function TextInputControl({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+}) {
+  return (
+    <Input
+      type="text"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={placeholder}
+      spellCheck={false}
+      className="h-11 w-full rounded-[var(--settings-control-radius)] border-white/10 bg-white/[0.04] px-4 text-sm text-foreground placeholder:text-muted-foreground/80 focus-visible:ring-0 focus-visible:ring-offset-0 sm:min-w-[420px]"
+    />
+  );
+}
+
+function NumberInputControl({
+  value,
+  onChange,
+  min,
+  max,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+  min?: number;
+  max?: number;
+}) {
+  return (
+    <Input
+      type="number"
+      inputMode="numeric"
+      value={String(value)}
+      min={min}
+      max={max}
+      onChange={(event) => {
+        const nextValue = Number(event.target.value);
+        if (Number.isFinite(nextValue)) {
+          onChange(nextValue);
+        }
+      }}
+      className="h-11 w-full rounded-[var(--settings-control-radius)] border-white/10 bg-white/[0.04] px-4 text-right text-sm text-foreground focus-visible:ring-0 focus-visible:ring-offset-0 sm:min-w-[140px]"
+    />
+  );
+}
+
 function VolumeStyleControl({
   value,
   onChange,
@@ -262,6 +321,43 @@ function VolumeStyleControl({
   );
 }
 
+function RangeValueControl({
+  value,
+  onChange,
+  min,
+  max,
+  ariaLabel,
+  formatValue,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+  min: number;
+  max: number;
+  ariaLabel: string;
+  formatValue: (value: number) => string;
+}) {
+  const clampedValue = Math.min(Math.max(Math.round(value), min), max);
+  const normalizedValue = max === min ? 0 : (clampedValue - min) / (max - min);
+
+  return (
+    <div className="flex w-full items-center gap-3 sm:w-[320px]">
+      <div className="flex-1 rounded-full border border-white/10 bg-white/[0.03] px-3 py-2">
+        <VolumeBar
+          volume={normalizedValue}
+          onChange={(nextValue) => onChange(Math.round(min + nextValue * (max - min)))}
+          ariaLabel={ariaLabel}
+          ariaValueText={(nextValue) => formatValue(Math.round(min + nextValue * (max - min)))}
+          className="h-3 w-full opacity-95"
+          variant="straight"
+        />
+      </div>
+      <div className="flex min-w-[72px] items-center justify-center rounded-[var(--settings-control-radius)] border border-white/10 bg-white/[0.04] px-3 py-2 text-sm font-semibold text-white/82">
+        <span className="tabular-nums">{formatValue(clampedValue)}</span>
+      </div>
+    </div>
+  );
+}
+
 const SETTINGS_ACTION_BUTTON_CLASS =
   "settings-action-button website-form-control menu-sweep-hover h-11 w-full justify-center rounded-[var(--settings-control-radius)] border-white/12 bg-white/[0.03] px-5 text-sm font-semibold text-foreground hover:bg-white/[0.05] hover:text-black focus-visible:text-black focus:ring-0 focus:ring-offset-0 sm:w-auto";
 const SETTINGS_DESTRUCTIVE_BUTTON_CLASS =
@@ -288,8 +384,6 @@ export default function SettingsPage() {
     setLibraryItemStyle,
     cardSize,
     setCardSize,
-    discordPresenceEnabled,
-    setDiscordPresenceEnabled,
     pageDensity,
     setPageDensity,
     rightPanelAutoOpen,
@@ -298,6 +392,10 @@ export default function SettingsPage() {
     setRightPanelStyle,
     bottomPlayerStyle,
     setBottomPlayerStyle,
+    qualityBadgeVisibility,
+    setQualityBadgeVisibility,
+    seekbarStyle,
+    setSeekbarStyle,
     showFullScreenLyrics,
     setShowFullScreenLyrics,
     fullScreenBackgroundBlur,
@@ -306,8 +404,40 @@ export default function SettingsPage() {
     setFullScreenBackgroundDarkness,
     showScrollbar,
     setShowScrollbar,
-    downloadFormat,
-    setDownloadFormat,
+    bulkDownloadMethod,
+    setBulkDownloadMethod,
+    forceZipAsBlob,
+    setForceZipAsBlob,
+    downloadLyrics,
+    setDownloadLyrics,
+    downloadRomajiLyrics,
+    setDownloadRomajiLyrics,
+    downloadQuality,
+    setDownloadQuality,
+    losslessContainer,
+    setLosslessContainer,
+    downloadCoverArtSize,
+    setDownloadCoverArtSize,
+    downloadFilenameTemplate,
+    setDownloadFilenameTemplate,
+    downloadFolderTemplate,
+    setDownloadFolderTemplate,
+    generateM3U,
+    setGenerateM3U,
+    generateM3U8,
+    setGenerateM3U8,
+    generateCue,
+    setGenerateCue,
+    generateNfo,
+    setGenerateNfo,
+    generateJson,
+    setGenerateJson,
+    relativePaths,
+    setRelativePaths,
+    separateDiscs,
+    setSeparateDiscs,
+    includeCoverFile,
+    setIncludeCoverFile,
     scrobblePercent,
     setScrobblePercent,
   } = useSettings();
@@ -315,8 +445,12 @@ export default function SettingsPage() {
   const {
     autoQualityEnabled,
     setAutoQualityEnabled,
+    crossfadeDuration,
+    setCrossfadeDuration,
     monoAudioEnabled,
     setMonoAudioEnabled,
+    playbackSpeed,
+    setPlaybackSpeed,
     quality,
     setQuality,
     normalization,
@@ -332,8 +466,11 @@ export default function SettingsPage() {
     setPreampDb,
     preservePitch,
     setPreservePitch,
+    setSleepTimer,
+    sleepTimerEndsAt,
   } = usePlayer();
 
+  const [now, setNow] = useState(() => Date.now());
   const [storageVersion, setStorageVersion] = useState(0);
   const [browserStorageSnapshot, setBrowserStorageSnapshot] = useState<BrowserStorageSnapshot>({
     usageBytes: null,
@@ -344,8 +481,6 @@ export default function SettingsPage() {
   });
   const [serviceWorkerReady, setServiceWorkerReady] = useState(false);
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
-  const [discordConnectOpen, setDiscordConnectOpen] = useState(false);
-  const [discordBridgeStatus, setDiscordBridgeStatus] = useState(() => getLocalDiscordPresenceBridgeStatus());
   const [discordWebhookEnabled, setDiscordWebhookEnabledState] = useState(() => isDiscordWebhookEnabled());
   const [discordWebhookInput, setDiscordWebhookInput] = useState(() => getDiscordWebhookUrl());
   const [discordWebhookName, setDiscordWebhookName] = useState<string | null>(null);
@@ -359,25 +494,54 @@ export default function SettingsPage() {
   const [accountAction, setAccountAction] = useState<"password-reset" | "sign-out-others" | "sign-out" | "delete-account" | null>(null);
   const [settingsSearchQuery, setSettingsSearchQuery] = useState("");
   const [isSettingsSearchOpen, setIsSettingsSearchOpen] = useState(false);
+  const [shortcutGuideOpen, setShortcutGuideOpen] = useState(false);
   const [deleteAccountDialogOpen, setDeleteAccountDialogOpen] = useState(false);
   const [deleteAccountPassword, setDeleteAccountPassword] = useState("");
   const settingsSearchInputRef = useRef<HTMLInputElement | null>(null);
-  const discordBridgeReady = discordBridgeStatus.ok;
-  const discordBridgeConfigured = discordBridgeStatus.ok && discordBridgeStatus.configured;
-  const discordDesktopConnected = discordBridgeStatus.discordConnected;
   const currentPlaybackDeviceId = useMemo(() => getPlaybackDeviceId(), []);
 
   const qualityOptions = useMemo<AudioQualityOption[]>(
     () => getAudioQualityOptions(language),
     [language],
   );
-  const downloadFormatOptions = useMemo<{ value: DownloadFormat; label: string }[]>(() => [
-    { value: "flac", label: "FLAC" },
-    { value: "mp3_320", label: "MP3 320 kbps" },
-    { value: "mp3_128", label: "MP3 128 kbps" },
-  ], []);
+  const bulkDownloadMethodOptions = useMemo(() => [
+    { value: "individual-files", label: t("settings.bulkDownloadMethodFiles") },
+    { value: "zip-archive", label: t("settings.bulkDownloadMethodZip") },
+  ], [t]);
+  const downloadQualityOptions = useMemo(() => [
+    { value: "high", label: t("settings.downloadQualityHigh") },
+    { value: "lossless", label: t("settings.downloadQualityLossless") },
+  ], [t]);
+  const losslessContainerOptions = useMemo(() => [
+    { value: "flac", label: t("settings.losslessContainerFlac") },
+    { value: "source", label: t("settings.losslessContainerSource") },
+  ], [t]);
+  const playbackSpeedOptions = useMemo(
+    () => PLAYBACK_SPEED_VALUES.map((value) => ({ value: String(value), label: formatPlaybackSpeed(value) })),
+    [],
+  );
+  const sleepTimerOptions = useMemo(
+    () => SLEEP_TIMER_MINUTES.map((value) => ({
+      value: String(value),
+      label: value === 0 ? t("settings.optionOff") : `${value}m`,
+    })),
+    [t],
+  );
+  const selectedPlaybackSpeed = useMemo(
+    () => findClosestNumericValue(playbackSpeed, PLAYBACK_SPEED_VALUES),
+    [playbackSpeed],
+  );
+  const sleepTimerMinutes = useMemo(() => {
+    if (!sleepTimerEndsAt) return 0;
+    return Math.max(0, Math.ceil((sleepTimerEndsAt - now) / 60000));
+  }, [now, sleepTimerEndsAt]);
+  const selectedSleepTimerMinutes = useMemo(
+    () => findClosestNumericValue(sleepTimerMinutes, SLEEP_TIMER_MINUTES),
+    [sleepTimerMinutes],
+  );
 
   const storageSnapshot = useMemo(() => {
+    // Force recomputation after local cache clears that don't change React state directly.
     void storageVersion;
     let localStorageBytes = 0;
     let cacheBytes = 0;
@@ -400,11 +564,9 @@ export default function SettingsPage() {
       cacheBytes,
     };
   }, [storageVersion]);
-  const isDesktopApp = Boolean(window.knobbDesktop?.isDesktopApp);
   const resolvedStorageUsageBytes = browserStorageSnapshot.usageBytes ?? (storageSnapshot.localStorageBytes + totalBytes);
   const resolvedStorageQuotaBytes = browserStorageSnapshot.quotaBytes;
   const resolvedCacheBytes = browserStorageSnapshot.cacheBytes ?? storageSnapshot.cacheBytes;
-  const discordStatusTitle = isDesktopApp ? t("settings.discordNativeStatus") : t("settings.discordConnect");
   const discordWebhookDescription = discordWebhookName
     ? `${t("settings.discordWebhookDescription")} ${t("settings.connectedAs", { name: discordWebhookName })}.`
     : t("settings.discordWebhookDescription");
@@ -412,34 +574,6 @@ export default function SettingsPage() {
     ? `${t("settings.listenBrainzDescription")} ${t("settings.connectedAs", { name: listenBrainzUserName })}.`
     : t("settings.listenBrainzDescription");
   const scrobblePercentLabel = `${Math.min(95, Math.max(5, Number.parseInt(scrobblePercent, 10) || 50))}%`;
-
-  const discordConnectionDescription = useMemo(() => {
-    if (isDesktopApp) {
-      if (!discordBridgeReady) {
-        return t("settings.discordNativeUnavailable");
-      }
-
-      if (!discordDesktopConnected) {
-        return t("settings.discordAppWaiting");
-      }
-
-      return t("settings.discordNativeConnected");
-    }
-
-    if (!discordBridgeReady) {
-      return t("settings.discordBridgeMissing");
-    }
-
-    if (!discordBridgeConfigured) {
-      return t("settings.discordBridgeSetupRequired");
-    }
-
-    if (!discordDesktopConnected) {
-      return t("settings.discordAppWaiting");
-    }
-
-    return t("settings.discordAppConnected");
-  }, [discordBridgeConfigured, discordBridgeReady, discordDesktopConnected, isDesktopApp, t]);
   const normalizedSettingsSearchQuery = normalizeSearchValue(settingsSearchQuery);
   const hasSettingsSearchQuery = normalizedSettingsSearchQuery.length > 0;
   const showSettingsSearchInput = isSettingsSearchOpen || hasSettingsSearchQuery;
@@ -642,19 +776,21 @@ export default function SettingsPage() {
   }, [t, validateListenBrainz]);
 
   useEffect(() => {
-    const syncDiscordBridgeStatus = () => {
-      setDiscordBridgeStatus(getLocalDiscordPresenceBridgeStatus());
-    };
-
-    const unsubscribe = subscribeToDiscordPresenceBridge(syncDiscordBridgeStatus);
-
-    syncDiscordBridgeStatus();
-    return unsubscribe;
-  }, []);
-
-  useEffect(() => {
     void refreshBrowserStorage();
   }, [localFiles.length, refreshBrowserStorage, serviceWorkerReady, storageVersion, totalBytes]);
+
+  useEffect(() => {
+    if (!sleepTimerEndsAt) return;
+
+    setNow(Date.now());
+    const intervalId = window.setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [sleepTimerEndsAt]);
 
   const refreshPlaybackSessions = useCallback(async () => {
     if (!user) {
@@ -818,6 +954,8 @@ export default function SettingsPage() {
   const accountSectionTitle = t("settings.account");
   const languageSectionTitle = t("settings.language");
   const audioQualitySectionTitle = t("settings.audioQuality");
+  const playbackSectionTitle = t("settings.playback");
+  const downloadsSectionTitle = t("settings.downloads");
   const librarySectionTitle = t("settings.yourLibrary");
   const displaySectionTitle = t("settings.display");
   const socialSectionTitle = t("settings.social");
@@ -896,21 +1034,10 @@ export default function SettingsPage() {
     t("settings.adaptiveStreamingDescription"),
     "auto adaptive quality bandwidth network",
   );
-  const downloadFormatRowMatch = matchesSearchQuery(
-    normalizedSettingsSearchQuery,
-    t("settings.downloadFormat"),
-    downloadFormat,
-    ...downloadFormatOptions.map((option) => option.label),
-  );
   const equalizerRowMatch = matchesSearchQuery(
     normalizedSettingsSearchQuery,
     t("settings.equalizer"),
     "audio tuning preset bands reset",
-  );
-  const pitchRowMatch = matchesSearchQuery(
-    normalizedSettingsSearchQuery,
-    t("settings.preservePitch"),
-    t("settings.preservePitchDescription"),
   );
   const monoAudioRowMatch = matchesSearchQuery(
     normalizedSettingsSearchQuery,
@@ -926,11 +1053,165 @@ export default function SettingsPage() {
   const audioQualitySectionVisible = audioQualitySectionTitleMatch
     || streamingQualityRowMatch
     || adaptiveStreamingRowMatch
-    || downloadFormatRowMatch
     || equalizerRowMatch
-    || pitchRowMatch
     || monoAudioRowMatch
     || loudnessRowMatch;
+
+  const playbackSectionTitleMatch = matchesSearchQuery(normalizedSettingsSearchQuery, playbackSectionTitle);
+  const playbackSpeedRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.playbackSpeed"),
+    t("settings.playbackSpeedDescription"),
+    ...playbackSpeedOptions.map((option) => option.label),
+    "speed rate playback tempo",
+  );
+  const pitchRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.preservePitch"),
+    t("settings.preservePitchDescription"),
+    "pitch speed",
+  );
+  const crossfadeRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.crossfade"),
+    t("settings.crossfadeDescription"),
+    `${crossfadeDuration}s`,
+    "fade blend transition gapless",
+  );
+  const sleepTimerRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.sleepTimer"),
+    t("settings.sleepTimerDescription"),
+    selectedSleepTimerMinutes === 0 ? t("settings.optionOff") : `${selectedSleepTimerMinutes}m`,
+    "sleep timer auto stop bedtime",
+  );
+  const downloadsSectionTitleMatch = matchesSearchQuery(normalizedSettingsSearchQuery, downloadsSectionTitle);
+  const bulkDownloadMethodRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.bulkDownloadMethod"),
+    t("settings.bulkDownloadMethodDescription"),
+    ...bulkDownloadMethodOptions.map((option) => option.label),
+    "download zip archive files bulk",
+  );
+  const forceZipAsBlobRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.forceZipAsBlob"),
+    t("settings.forceZipAsBlobDescription"),
+    "zip blob memory stream",
+  );
+  const downloadLyricsRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.downloadLyrics"),
+    t("settings.downloadLyricsDescription"),
+    "lrc lyrics download",
+  );
+  const romajiLyricsRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.romajiLyrics"),
+    t("settings.romajiLyricsDescription"),
+    "romaji japanese lyrics latin",
+  );
+  const downloadQualityRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.downloadQuality"),
+    t("settings.downloadQualityDescription"),
+    ...downloadQualityOptions.map((option) => option.label),
+  );
+  const losslessContainerRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.losslessContainer"),
+    t("settings.losslessContainerDescription"),
+    ...losslessContainerOptions.map((option) => option.label),
+  );
+  const coverArtSizeRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.coverArtSize"),
+    t("settings.coverArtSizeDescription"),
+    String(downloadCoverArtSize),
+    "download cover art embedded artwork",
+  );
+  const filenameTemplateRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.filenameTemplate"),
+    t("settings.filenameTemplateDescription"),
+    t("settings.filenameTemplateTokens"),
+    downloadFilenameTemplate,
+    "download filename template",
+  );
+  const folderTemplateRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.folderTemplate"),
+    t("settings.folderTemplateDescription"),
+    t("settings.folderTemplateTokens"),
+    downloadFolderTemplate,
+    "download folder template",
+  );
+  const generateM3URowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.generateM3U"),
+    t("settings.generateM3UDescription"),
+    "m3u playlist",
+  );
+  const generateM3U8RowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.generateM3U8"),
+    t("settings.generateM3U8Description"),
+    "m3u8 playlist extended",
+  );
+  const generateCueRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.generateCue"),
+    t("settings.generateCueDescription"),
+    "cue sheet",
+  );
+  const generateNfoRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.generateNfo"),
+    t("settings.generateNfoDescription"),
+    "nfo metadata media center",
+  );
+  const generateJsonRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.generateJson"),
+    t("settings.generateJsonDescription"),
+    "json metadata",
+  );
+  const relativePathsRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.relativePaths"),
+    t("settings.relativePathsDescription"),
+    "relative paths playlist",
+  );
+  const separateDiscsRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.separateDiscs"),
+    t("settings.separateDiscsDescription"),
+    "disc folders multi disc",
+  );
+  const includeCoverFileRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.includeCoverFile"),
+    t("settings.includeCoverFileDescription"),
+    "cover jpg artwork",
+  );
+  const downloadsSectionVisible = downloadsSectionTitleMatch
+    || bulkDownloadMethodRowMatch
+    || forceZipAsBlobRowMatch
+    || downloadLyricsRowMatch
+    || romajiLyricsRowMatch
+    || downloadQualityRowMatch
+    || losslessContainerRowMatch
+    || coverArtSizeRowMatch
+    || filenameTemplateRowMatch
+    || folderTemplateRowMatch
+    || generateM3URowMatch
+    || generateM3U8RowMatch
+    || generateCueRowMatch
+    || generateNfoRowMatch
+    || generateJsonRowMatch
+    || relativePathsRowMatch
+    || separateDiscsRowMatch
+    || includeCoverFileRowMatch;
 
   const librarySectionTitleMatch = matchesSearchQuery(normalizedSettingsSearchQuery, librarySectionTitle);
   const showLocalFilesRowMatch = matchesSearchQuery(
@@ -946,8 +1227,6 @@ export default function SettingsPage() {
     t("settings.openLocalFiles"),
     "local files storage",
   );
-  const librarySectionVisible = librarySectionTitleMatch || showLocalFilesRowMatch || localFilesSummaryRowMatch;
-
   const displaySectionTitleMatch = matchesSearchQuery(normalizedSettingsSearchQuery, displaySectionTitle);
   const pageDensityRowMatch = matchesSearchQuery(
     normalizedSettingsSearchQuery,
@@ -981,6 +1260,13 @@ export default function SettingsPage() {
     t("settings.optionYes"),
     t("settings.optionNo"),
   );
+  const keyboardShortcutsRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.keyboardShortcuts"),
+    t("settings.keyboardShortcutsDescription"),
+    t("settings.viewShortcuts"),
+    "keyboard shortcuts keybinds hotkeys",
+  );
   const libraryCardStyleRowMatch = matchesSearchQuery(
     normalizedSettingsSearchQuery,
     t("settings.libraryCardStyle"),
@@ -1009,6 +1295,22 @@ export default function SettingsPage() {
     t("settings.bottomPlayerStyleDescription"),
     t("settings.bottomPlayerStyleCurrent"),
     t("settings.bottomPlayerStyleBlack"),
+  );
+  const qualityBadgeRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.qualityBadge"),
+    t("settings.qualityBadgeDescription"),
+    t("settings.optionShow"),
+    t("settings.optionHide"),
+    "audio quality badge lossless hi-res max player",
+  );
+  const seekbarStyleRowMatch = matchesSearchQuery(
+    normalizedSettingsSearchQuery,
+    t("settings.seekbarStyle"),
+    t("settings.seekbarStyleDescription"),
+    t("settings.seekbarStyleVisualizer"),
+    t("settings.seekbarStyleCapsule"),
+    "seekbar seek bar progress bar timeline scrubber waveform capsule",
   );
   const fullScreenLyricsRowMatch = matchesSearchQuery(
     normalizedSettingsSearchQuery,
@@ -1040,34 +1342,32 @@ export default function SettingsPage() {
     t("settings.sizeBig"),
     t("settings.sizeBigger"),
   );
-  const displaySectionVisible = displaySectionTitleMatch
-    || pageDensityRowMatch
-    || fontRowMatch
-    || dynamicCardsRowMatch
-    || showScrollbarRowMatch
-    || libraryCardStyleRowMatch
+  const playbackSectionVisible = playbackSectionTitleMatch
+    || playbackSpeedRowMatch
+    || pitchRowMatch
+    || crossfadeRowMatch
+    || sleepTimerRowMatch
     || rightPanelStyleRowMatch
     || rightPanelAutoOpenRowMatch
     || bottomPlayerStyleRowMatch
+    || qualityBadgeRowMatch
+    || seekbarStyleRowMatch
     || fullScreenLyricsRowMatch
     || fullScreenBackgroundBlurRowMatch
-    || fullScreenBackgroundDarknessRowMatch
+    || fullScreenBackgroundDarknessRowMatch;
+  const librarySectionVisible = librarySectionTitleMatch
+    || showLocalFilesRowMatch
+    || localFilesSummaryRowMatch
+    || dynamicCardsRowMatch
+    || libraryCardStyleRowMatch
     || cardSizeRowMatch;
+  const displaySectionVisible = displaySectionTitleMatch
+    || pageDensityRowMatch
+    || fontRowMatch
+    || showScrollbarRowMatch
+    || keyboardShortcutsRowMatch;
 
   const socialSectionTitleMatch = matchesSearchQuery(normalizedSettingsSearchQuery, socialSectionTitle);
-  const discordConnectRowMatch = matchesSearchQuery(
-    normalizedSettingsSearchQuery,
-    discordStatusTitle,
-    discordConnectionDescription,
-    isDesktopApp ? "discord desktop native rich presence" : t("settings.openSetup"),
-    "discord rich presence",
-  );
-  const discordPresenceRowMatch = matchesSearchQuery(
-    normalizedSettingsSearchQuery,
-    t("settings.discordPresence"),
-    t("settings.discordPresenceDescription"),
-    "discord status activity rich presence",
-  );
   const discordWebhookRowMatch = matchesSearchQuery(
     normalizedSettingsSearchQuery,
     t("settings.discordWebhook"),
@@ -1105,8 +1405,6 @@ export default function SettingsPage() {
     "listen threshold scrobble percent",
   );
   const socialSectionVisible = socialSectionTitleMatch
-    || discordConnectRowMatch
-    || discordPresenceRowMatch
     || discordWebhookRowMatch
     || discordWebhookUrlRowMatch
     || listenBrainzRowMatch
@@ -1126,7 +1424,7 @@ export default function SettingsPage() {
   const offlineAppRowMatch = matchesSearchQuery(
     normalizedSettingsSearchQuery,
     t("settings.offlineApp"),
-    isDesktopApp ? t("settings.desktopAppDescription") : serviceWorkerReady ? t("settings.offlineAppReady") : t("settings.offlineAppPending"),
+    serviceWorkerReady ? t("settings.offlineAppReady") : t("settings.offlineAppPending"),
     "offline cache service worker",
   );
   const storageUsageRowMatch = matchesSearchQuery(
@@ -1168,6 +1466,7 @@ export default function SettingsPage() {
   const hasVisibleSearchResults = accountSectionVisible
     || languageSectionVisible
     || audioQualitySectionVisible
+    || playbackSectionVisible
     || librarySectionVisible
     || displaySectionVisible
     || socialSectionVisible
@@ -1431,18 +1730,6 @@ export default function SettingsPage() {
                 action={<ToggleControl checked={autoQualityEnabled} onCheckedChange={setAutoQualityEnabled} />}
               />
             ) : null}
-            {audioQualitySectionTitleMatch || downloadFormatRowMatch ? (
-              <Row
-                title={t("settings.downloadFormat")}
-                action={
-                  <SelectControl
-                    value={downloadFormat}
-                    onChange={(value) => setDownloadFormat(value as DownloadFormat)}
-                    options={downloadFormatOptions}
-                  />
-                }
-              />
-            ) : null}
             {audioQualitySectionTitleMatch || equalizerRowMatch ? (
               <SettingsEqualizer
                 enabled={equalizerEnabled}
@@ -1454,13 +1741,6 @@ export default function SettingsPage() {
                 onApplyPreset={applyEqPreset}
                 onReset={resetEqualizer}
                 onSetPreampDb={setPreampDb}
-              />
-            ) : null}
-            {audioQualitySectionTitleMatch || pitchRowMatch ? (
-              <Row
-                title={t("settings.preservePitch")}
-                description={t("settings.preservePitchDescription")}
-                action={<ToggleControl checked={preservePitch} onCheckedChange={setPreservePitch} />}
               />
             ) : null}
             {audioQualitySectionTitleMatch || monoAudioRowMatch ? (
@@ -1475,6 +1755,350 @@ export default function SettingsPage() {
                 title={t("settings.volumeNormalization")}
                 description={t("settings.volumeNormalizationDescription")}
                 action={<ToggleControl checked={normalization} onCheckedChange={() => toggleNormalization()} />}
+              />
+            ) : null}
+          </Section>
+        ) : null}
+
+        {playbackSectionVisible ? (
+          <Section title={playbackSectionTitle}>
+            {playbackSectionTitleMatch || playbackSpeedRowMatch ? (
+              <Row
+                title={t("settings.playbackSpeed")}
+                description={t("settings.playbackSpeedDescription")}
+                action={
+                  <SelectControl
+                    value={String(selectedPlaybackSpeed)}
+                    onChange={(value) => setPlaybackSpeed(Number(value))}
+                    options={playbackSpeedOptions}
+                  />
+                }
+              />
+            ) : null}
+            {playbackSectionTitleMatch || pitchRowMatch ? (
+              <Row
+                title={t("settings.preservePitch")}
+                description={t("settings.preservePitchDescription")}
+                action={<ToggleControl checked={preservePitch} onCheckedChange={setPreservePitch} />}
+              />
+            ) : null}
+            {playbackSectionTitleMatch || crossfadeRowMatch ? (
+              <Row
+                title={t("settings.crossfade")}
+                description={t("settings.crossfadeDescription")}
+                action={
+                  <RangeValueControl
+                    value={crossfadeDuration}
+                    onChange={setCrossfadeDuration}
+                    min={0}
+                    max={20}
+                    ariaLabel={t("settings.crossfade")}
+                    formatValue={(value) => value === 0 ? t("settings.optionOff") : `${value}s`}
+                  />
+                }
+              />
+            ) : null}
+            {playbackSectionTitleMatch || sleepTimerRowMatch ? (
+              <Row
+                title={t("settings.sleepTimer")}
+                description={t("settings.sleepTimerDescription")}
+                action={
+                  <SelectControl
+                    value={String(selectedSleepTimerMinutes)}
+                    onChange={(value) => setSleepTimer(Number(value))}
+                    options={sleepTimerOptions}
+                  />
+                }
+              />
+            ) : null}
+            {playbackSectionTitleMatch || rightPanelStyleRowMatch ? (
+              <Row
+                title={t("settings.rightPanelStyle")}
+                description={t("settings.rightPanelStyleDescription")}
+                action={
+                  <SelectControl
+                    value={rightPanelStyle}
+                    onChange={(value) => setRightPanelStyle(value as typeof rightPanelStyle)}
+                    options={[
+                      { value: "classic", label: t("settings.rightPanelStyleClassic") },
+                      { value: "artwork", label: t("settings.rightPanelStyleArtwork") },
+                    ]}
+                  />
+                }
+              />
+            ) : null}
+            {playbackSectionTitleMatch || rightPanelAutoOpenRowMatch ? (
+              <Row
+                title={t("settings.rightPanelAutoOpen")}
+                description={t("settings.rightPanelAutoOpenDescription")}
+                action={
+                  <SelectControl
+                    value={rightPanelAutoOpen}
+                    onChange={(value) => setRightPanelAutoOpen(value as typeof rightPanelAutoOpen)}
+                    options={[
+                      { value: "always", label: t("settings.rightPanelAutoOpenAlways") },
+                      { value: "while-playing", label: t("settings.rightPanelAutoOpenWhilePlaying") },
+                      { value: "never", label: t("settings.rightPanelAutoOpenNever") },
+                    ]}
+                  />
+                }
+              />
+            ) : null}
+            {playbackSectionTitleMatch || bottomPlayerStyleRowMatch ? (
+              <Row
+                title={t("settings.bottomPlayerStyle")}
+                description={t("settings.bottomPlayerStyleDescription")}
+                action={
+                  <SelectControl
+                    value={bottomPlayerStyle}
+                    onChange={(value) => setBottomPlayerStyle(value as typeof bottomPlayerStyle)}
+                    options={[
+                      { value: "current", label: t("settings.bottomPlayerStyleCurrent") },
+                      { value: "black", label: t("settings.bottomPlayerStyleBlack") },
+                    ]}
+                  />
+                }
+              />
+            ) : null}
+            {playbackSectionTitleMatch || qualityBadgeRowMatch ? (
+              <Row
+                title={t("settings.qualityBadge")}
+                description={t("settings.qualityBadgeDescription")}
+                action={
+                  <SelectControl
+                    value={qualityBadgeVisibility}
+                    onChange={(value) => setQualityBadgeVisibility(value as typeof qualityBadgeVisibility)}
+                    options={[
+                      { value: "show", label: t("settings.optionShow") },
+                      { value: "hide", label: t("settings.optionHide") },
+                    ]}
+                  />
+                }
+              />
+            ) : null}
+            {playbackSectionTitleMatch || seekbarStyleRowMatch ? (
+              <Row
+                title={t("settings.seekbarStyle")}
+                description={t("settings.seekbarStyleDescription")}
+                action={
+                  <SelectControl
+                    value={seekbarStyle}
+                    onChange={(value) => setSeekbarStyle(value as typeof seekbarStyle)}
+                    options={[
+                      { value: "visualizer", label: t("settings.seekbarStyleVisualizer") },
+                      { value: "capsule", label: t("settings.seekbarStyleCapsule") },
+                    ]}
+                  />
+                }
+              />
+            ) : null}
+            {playbackSectionTitleMatch || fullScreenLyricsRowMatch ? (
+              <Row
+                title={t("settings.fullScreenLyrics")}
+                description={t("settings.fullScreenLyricsDescription")}
+                action={
+                  <ToggleControl
+                    checked={showFullScreenLyrics}
+                    onCheckedChange={setShowFullScreenLyrics}
+                  />
+                }
+              />
+            ) : null}
+            {playbackSectionTitleMatch || fullScreenBackgroundBlurRowMatch ? (
+              <Row
+                title={t("settings.fullScreenBackgroundBlur")}
+                description={t("settings.fullScreenBackgroundBlurDescription")}
+                action={
+                  <VolumeStyleControl
+                    value={fullScreenBackgroundBlur}
+                    onChange={setFullScreenBackgroundBlur}
+                    ariaLabel={t("settings.fullScreenBackgroundBlur")}
+                  />
+                }
+              />
+            ) : null}
+            {playbackSectionTitleMatch || fullScreenBackgroundDarknessRowMatch ? (
+              <Row
+                title={t("settings.fullScreenBackgroundDarkness")}
+                description={t("settings.fullScreenBackgroundDarknessDescription")}
+                action={
+                  <VolumeStyleControl
+                    value={fullScreenBackgroundDarkness}
+                    onChange={setFullScreenBackgroundDarkness}
+                    ariaLabel={t("settings.fullScreenBackgroundDarkness")}
+                  />
+                }
+              />
+            ) : null}
+          </Section>
+        ) : null}
+
+        {downloadsSectionVisible ? (
+          <Section title={downloadsSectionTitle}>
+            {downloadsSectionTitleMatch || bulkDownloadMethodRowMatch ? (
+              <Row
+                title={t("settings.bulkDownloadMethod")}
+                description={t("settings.bulkDownloadMethodDescription")}
+                action={
+                  <SelectControl
+                    value={bulkDownloadMethod}
+                    onChange={(value) => setBulkDownloadMethod(value as typeof bulkDownloadMethod)}
+                    options={bulkDownloadMethodOptions}
+                  />
+                }
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || forceZipAsBlobRowMatch ? (
+              <Row
+                title={t("settings.forceZipAsBlob")}
+                description={t("settings.forceZipAsBlobDescription")}
+                action={<ToggleControl checked={forceZipAsBlob} onCheckedChange={setForceZipAsBlob} />}
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || downloadLyricsRowMatch ? (
+              <Row
+                title={t("settings.downloadLyrics")}
+                description={t("settings.downloadLyricsDescription")}
+                action={<ToggleControl checked={downloadLyrics} onCheckedChange={setDownloadLyrics} />}
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || romajiLyricsRowMatch ? (
+              <Row
+                title={t("settings.romajiLyrics")}
+                description={t("settings.romajiLyricsDescription")}
+                action={<ToggleControl checked={downloadRomajiLyrics} onCheckedChange={setDownloadRomajiLyrics} />}
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || downloadQualityRowMatch ? (
+              <Row
+                title={t("settings.downloadQuality")}
+                description={t("settings.downloadQualityDescription")}
+                action={
+                  <SelectControl
+                    value={downloadQuality}
+                    onChange={(value) => setDownloadQuality(value as typeof downloadQuality)}
+                    options={downloadQualityOptions}
+                  />
+                }
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || losslessContainerRowMatch ? (
+              <Row
+                title={t("settings.losslessContainer")}
+                description={t("settings.losslessContainerDescription")}
+                action={
+                  <SelectControl
+                    value={losslessContainer}
+                    onChange={(value) => setLosslessContainer(value as typeof losslessContainer)}
+                    options={losslessContainerOptions}
+                  />
+                }
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || coverArtSizeRowMatch ? (
+              <Row
+                title={t("settings.coverArtSize")}
+                description={t("settings.coverArtSizeDescription")}
+                action={
+                  <NumberInputControl
+                    value={downloadCoverArtSize}
+                    onChange={setDownloadCoverArtSize}
+                    min={128}
+                    max={4000}
+                  />
+                }
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || filenameTemplateRowMatch ? (
+              <Row
+                title={t("settings.filenameTemplate")}
+                description={(
+                  <>
+                    <p>{t("settings.filenameTemplateDescription")}</p>
+                    <p>{t("settings.filenameTemplateTokens")}</p>
+                  </>
+                )}
+                action={(
+                  <TextInputControl
+                    value={downloadFilenameTemplate}
+                    onChange={setDownloadFilenameTemplate}
+                  />
+                )}
+                className="lg:items-start"
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || folderTemplateRowMatch ? (
+              <Row
+                title={t("settings.folderTemplate")}
+                description={(
+                  <>
+                    <p>{t("settings.folderTemplateDescription")}</p>
+                    <p>{t("settings.folderTemplateTokens")}</p>
+                  </>
+                )}
+                action={(
+                  <TextInputControl
+                    value={downloadFolderTemplate}
+                    onChange={setDownloadFolderTemplate}
+                  />
+                )}
+                className="lg:items-start"
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || generateM3URowMatch ? (
+              <Row
+                title={t("settings.generateM3U")}
+                description={t("settings.generateM3UDescription")}
+                action={<ToggleControl checked={generateM3U} onCheckedChange={setGenerateM3U} />}
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || generateM3U8RowMatch ? (
+              <Row
+                title={t("settings.generateM3U8")}
+                description={t("settings.generateM3U8Description")}
+                action={<ToggleControl checked={generateM3U8} onCheckedChange={setGenerateM3U8} />}
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || generateCueRowMatch ? (
+              <Row
+                title={t("settings.generateCue")}
+                description={t("settings.generateCueDescription")}
+                action={<ToggleControl checked={generateCue} onCheckedChange={setGenerateCue} />}
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || generateNfoRowMatch ? (
+              <Row
+                title={t("settings.generateNfo")}
+                description={t("settings.generateNfoDescription")}
+                action={<ToggleControl checked={generateNfo} onCheckedChange={setGenerateNfo} />}
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || generateJsonRowMatch ? (
+              <Row
+                title={t("settings.generateJson")}
+                description={t("settings.generateJsonDescription")}
+                action={<ToggleControl checked={generateJson} onCheckedChange={setGenerateJson} />}
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || relativePathsRowMatch ? (
+              <Row
+                title={t("settings.relativePaths")}
+                description={t("settings.relativePathsDescription")}
+                action={<ToggleControl checked={relativePaths} onCheckedChange={setRelativePaths} />}
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || separateDiscsRowMatch ? (
+              <Row
+                title={t("settings.separateDiscs")}
+                description={t("settings.separateDiscsDescription")}
+                action={<ToggleControl checked={separateDiscs} onCheckedChange={setSeparateDiscs} />}
+              />
+            ) : null}
+            {downloadsSectionTitleMatch || includeCoverFileRowMatch ? (
+              <Row
+                title={t("settings.includeCoverFile")}
+                description={t("settings.includeCoverFileDescription")}
+                action={<ToggleControl checked={includeCoverFile} onCheckedChange={setIncludeCoverFile} />}
               />
             ) : null}
           </Section>
@@ -1501,6 +2125,57 @@ export default function SettingsPage() {
                   >
                     {t("settings.openLocalFiles")}
                   </Button>
+                }
+              />
+            ) : null}
+            {librarySectionTitleMatch || libraryCardStyleRowMatch ? (
+              <Row
+                title={t("settings.libraryCardStyle")}
+                description={t("settings.libraryCardStyleDescription")}
+                action={
+                  <SelectControl
+                    value={libraryItemStyle}
+                    onChange={(value) => setLibraryItemStyle(value as typeof libraryItemStyle)}
+                    options={[
+                      { value: "cover", label: t("settings.libraryCardStyleCover") },
+                      { value: "list", label: t("settings.libraryCardStyleList") },
+                    ]}
+                  />
+                }
+              />
+            ) : null}
+            {librarySectionTitleMatch || cardSizeRowMatch ? (
+              <Row
+                title={t("settings.cardSize")}
+                description={t("settings.cardSizeDescription")}
+                action={
+                  <SelectControl
+                    value={cardSize}
+                    onChange={(value) => setCardSize(value as typeof cardSize)}
+                    options={[
+                      { value: "smaller", label: t("settings.sizeSmaller") },
+                      { value: "small", label: t("settings.sizeSmall") },
+                      { value: "default", label: t("settings.sizeDefault") },
+                      { value: "big", label: t("settings.sizeBig") },
+                      { value: "bigger", label: t("settings.sizeBigger") },
+                    ]}
+                  />
+                }
+              />
+            ) : null}
+            {librarySectionTitleMatch || dynamicCardsRowMatch ? (
+              <Row
+                title={t("settings.dynamicCards")}
+                description={t("settings.dynamicCardsDescription")}
+                action={
+                  <SelectControl
+                    value={dynamicCardsEnabled ? "dynamic" : "normal"}
+                    onChange={(value) => setDynamicCardsEnabled(value === "dynamic")}
+                    options={[
+                      { value: "dynamic", label: t("settings.dynamicCardsEnabledOption") },
+                      { value: "normal", label: t("settings.dynamicCardsDisabledOption") },
+                    ]}
+                  />
                 }
               />
             ) : null}
@@ -1544,22 +2219,6 @@ export default function SettingsPage() {
                 }
               />
             ) : null}
-            {displaySectionTitleMatch || dynamicCardsRowMatch ? (
-              <Row
-                title={t("settings.dynamicCards")}
-                description={t("settings.dynamicCardsDescription")}
-                action={
-                  <SelectControl
-                    value={dynamicCardsEnabled ? "dynamic" : "normal"}
-                    onChange={(value) => setDynamicCardsEnabled(value === "dynamic")}
-                    options={[
-                      { value: "dynamic", label: t("settings.dynamicCardsEnabledOption") },
-                      { value: "normal", label: t("settings.dynamicCardsDisabledOption") },
-                    ]}
-                  />
-                }
-              />
-            ) : null}
             {displaySectionTitleMatch || showScrollbarRowMatch ? (
               <Row
                 title={t("settings.showScrollbar")}
@@ -1576,125 +2235,19 @@ export default function SettingsPage() {
                 }
               />
             ) : null}
-            {displaySectionTitleMatch || libraryCardStyleRowMatch ? (
+            {displaySectionTitleMatch || keyboardShortcutsRowMatch ? (
               <Row
-                title={t("settings.libraryCardStyle")}
-                description={t("settings.libraryCardStyleDescription")}
+                title={t("settings.keyboardShortcuts")}
+                description={t("settings.keyboardShortcutsDescription")}
                 action={
-                  <SelectControl
-                    value={libraryItemStyle}
-                    onChange={(value) => setLibraryItemStyle(value as typeof libraryItemStyle)}
-                    options={[
-                      { value: "cover", label: t("settings.libraryCardStyleCover") },
-                      { value: "list", label: t("settings.libraryCardStyleList") },
-                    ]}
-                  />
-                }
-              />
-            ) : null}
-            {displaySectionTitleMatch || rightPanelStyleRowMatch ? (
-              <Row
-                title={t("settings.rightPanelStyle")}
-                description={t("settings.rightPanelStyleDescription")}
-                action={
-                  <SelectControl
-                    value={rightPanelStyle}
-                    onChange={(value) => setRightPanelStyle(value as typeof rightPanelStyle)}
-                    options={[
-                      { value: "classic", label: t("settings.rightPanelStyleClassic") },
-                      { value: "artwork", label: t("settings.rightPanelStyleArtwork") },
-                    ]}
-                  />
-                }
-              />
-            ) : null}
-            {displaySectionTitleMatch || rightPanelAutoOpenRowMatch ? (
-              <Row
-                title={t("settings.rightPanelAutoOpen")}
-                description={t("settings.rightPanelAutoOpenDescription")}
-                action={
-                  <SelectControl
-                    value={rightPanelAutoOpen}
-                    onChange={(value) => setRightPanelAutoOpen(value as typeof rightPanelAutoOpen)}
-                    options={[
-                      { value: "always", label: t("settings.rightPanelAutoOpenAlways") },
-                      { value: "while-playing", label: t("settings.rightPanelAutoOpenWhilePlaying") },
-                      { value: "never", label: t("settings.rightPanelAutoOpenNever") },
-                    ]}
-                  />
-                }
-              />
-            ) : null}
-            {displaySectionTitleMatch || bottomPlayerStyleRowMatch ? (
-              <Row
-                title={t("settings.bottomPlayerStyle")}
-                description={t("settings.bottomPlayerStyleDescription")}
-                action={
-                  <SelectControl
-                    value={bottomPlayerStyle}
-                    onChange={(value) => setBottomPlayerStyle(value as typeof bottomPlayerStyle)}
-                    options={[
-                      { value: "current", label: t("settings.bottomPlayerStyleCurrent") },
-                      { value: "black", label: t("settings.bottomPlayerStyleBlack") },
-                    ]}
-                  />
-                }
-              />
-            ) : null}
-            {displaySectionTitleMatch || fullScreenLyricsRowMatch ? (
-              <Row
-                title={t("settings.fullScreenLyrics")}
-                description={t("settings.fullScreenLyricsDescription")}
-                action={
-                  <ToggleControl
-                    checked={showFullScreenLyrics}
-                    onCheckedChange={setShowFullScreenLyrics}
-                  />
-                }
-              />
-            ) : null}
-            {displaySectionTitleMatch || fullScreenBackgroundBlurRowMatch ? (
-              <Row
-                title={t("settings.fullScreenBackgroundBlur")}
-                description={t("settings.fullScreenBackgroundBlurDescription")}
-                action={
-                  <VolumeStyleControl
-                    value={fullScreenBackgroundBlur}
-                    onChange={setFullScreenBackgroundBlur}
-                    ariaLabel={t("settings.fullScreenBackgroundBlur")}
-                  />
-                }
-              />
-            ) : null}
-            {displaySectionTitleMatch || fullScreenBackgroundDarknessRowMatch ? (
-              <Row
-                title={t("settings.fullScreenBackgroundDarkness")}
-                description={t("settings.fullScreenBackgroundDarknessDescription")}
-                action={
-                  <VolumeStyleControl
-                    value={fullScreenBackgroundDarkness}
-                    onChange={setFullScreenBackgroundDarkness}
-                    ariaLabel={t("settings.fullScreenBackgroundDarkness")}
-                  />
-                }
-              />
-            ) : null}
-            {displaySectionTitleMatch || cardSizeRowMatch ? (
-              <Row
-                title={t("settings.cardSize")}
-                description={t("settings.cardSizeDescription")}
-                action={
-                  <SelectControl
-                    value={cardSize}
-                    onChange={(value) => setCardSize(value as typeof cardSize)}
-                    options={[
-                      { value: "smaller", label: t("settings.sizeSmaller") },
-                      { value: "small", label: t("settings.sizeSmall") },
-                      { value: "default", label: t("settings.sizeDefault") },
-                      { value: "big", label: t("settings.sizeBig") },
-                      { value: "bigger", label: t("settings.sizeBigger") },
-                    ]}
-                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className={SETTINGS_ACTION_BUTTON_CLASS}
+                    onClick={() => setShortcutGuideOpen(true)}
+                  >
+                    {t("settings.viewShortcuts")}
+                  </Button>
                 }
               />
             ) : null}
@@ -1703,60 +2256,6 @@ export default function SettingsPage() {
 
         {socialSectionVisible ? (
           <Section title={socialSectionTitle}>
-            {socialSectionTitleMatch || discordConnectRowMatch ? (
-              <Row
-                title={discordStatusTitle}
-                description={discordConnectionDescription}
-                action={!isDesktopApp ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className={SETTINGS_ACTION_BUTTON_CLASS}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setDiscordConnectOpen(true);
-                    }}
-                  >
-                    {t("settings.openSetup")}
-                  </Button>
-                ) : undefined}
-              />
-            ) : null}
-            {socialSectionTitleMatch || discordPresenceRowMatch ? (
-              <Row
-                title={t("settings.discordPresence")}
-                description={t("settings.discordPresenceDescription")}
-                action={
-                  <ToggleControl
-                    checked={discordPresenceEnabled}
-                    onCheckedChange={(next) => {
-                      if (!next) {
-                        setDiscordPresenceEnabled(false);
-                        return;
-                      }
-
-                      if (!discordBridgeReady) {
-                        toast.info(isDesktopApp ? t("settings.discordNativeUnavailable") : t("settings.discordBridgeMissing"));
-                        return;
-                      }
-
-                      if (!isDesktopApp && !discordBridgeConfigured) {
-                        toast.info(t("settings.discordBridgeSetupRequired"));
-                        return;
-                      }
-
-                      if (!discordDesktopConnected) {
-                        toast.info(t("settings.discordAppWaiting"));
-                        return;
-                      }
-
-                      setDiscordPresenceEnabled(true);
-                    }}
-                  />
-                }
-              />
-            ) : null}
             {socialSectionTitleMatch || discordWebhookRowMatch ? (
               <Row
                 title={t("settings.discordWebhook")}
@@ -1907,10 +2406,8 @@ export default function SettingsPage() {
             {storageSectionTitleMatch || offlineAppRowMatch ? (
               <Row
                 title={t("settings.offlineApp")}
-                description={isDesktopApp
-                  ? t("settings.desktopAppDescription")
-                  : serviceWorkerReady ? t("settings.offlineAppReady") : t("settings.offlineAppPending")}
-                action={serviceWorkerReady || isDesktopApp ? <CheckCircle2 className="w-5 h-5 text-emerald-400" /> : <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
+                description={serviceWorkerReady ? t("settings.offlineAppReady") : t("settings.offlineAppPending")}
+                action={serviceWorkerReady ? <CheckCircle2 className="w-5 h-5 text-emerald-400" /> : <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
               />
             ) : null}
             {storageSectionTitleMatch || storageUsageRowMatch ? (
@@ -1993,18 +2490,6 @@ export default function SettingsPage() {
           </UtilityPagePanel>
         ) : null}
 
-        {!isDesktopApp ? (
-          <DiscordConnectDialog
-            open={discordConnectOpen}
-            onOpenChange={setDiscordConnectOpen}
-            presenceEnabled={discordPresenceEnabled}
-            status={discordBridgeStatus}
-            onEnablePresence={() => {
-              setDiscordPresenceEnabled(true);
-            }}
-          />
-        ) : null}
-
         <Dialog
           open={deleteAccountDialogOpen}
           onOpenChange={(open) => {
@@ -2075,6 +2560,10 @@ export default function SettingsPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        <KeyboardShortcutsDialog
+          open={shortcutGuideOpen}
+          onOpenChange={setShortcutGuideOpen}
+        />
         </UtilityPageLayout>
       </div>
     </PageTransition>

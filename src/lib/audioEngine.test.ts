@@ -583,6 +583,77 @@ describe("AudioEngine", () => {
     }
   });
 
+  it("restarts progress updates when host transfer fires pause without a new play event", async () => {
+    vi.useFakeTimers();
+
+    try {
+      const engine = new AudioEngine();
+      const internals = engine as unknown as {
+        audio: FakeAudio;
+        globalHost: HTMLElement | null;
+        returnMediaElementToGlobalHost: () => void;
+        canAttachMediaElement: (mediaElement: HTMLMediaElement) => boolean;
+      };
+      const primary = internals.audio;
+      const currentHost = { appendChild: vi.fn() };
+      const globalHost = {
+        appendChild: vi.fn((mediaElement: FakeAudio) => {
+          mediaElement.parentElement = globalHost;
+          mediaElement.dispatchEvent(new Event("pause"));
+          return mediaElement;
+        }),
+      } as unknown as HTMLElement;
+      const startProgressUpdatesSpy = vi.spyOn(
+        engine as unknown as { startProgressUpdates: () => void },
+        "startProgressUpdates",
+      );
+      const playSpy = vi.spyOn(engine, "play");
+
+      primary.parentElement = currentHost;
+      primary.paused = false;
+      internals.globalHost = globalHost;
+      vi.spyOn(internals, "canAttachMediaElement").mockReturnValue(true);
+
+      internals.returnMediaElementToGlobalHost();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(globalHost.appendChild).toHaveBeenCalledWith(primary);
+      expect(startProgressUpdatesSpy).toHaveBeenCalled();
+      expect(playSpy).not.toHaveBeenCalled();
+      expect(primary.parentElement).toBe(globalHost);
+      expect(primary.paused).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps progress active when only the silent primary video pauses during split playback", () => {
+    const engine = new AudioEngine();
+    const onPause = vi.fn();
+    const startProgressUpdatesSpy = vi.spyOn(
+      engine as unknown as { startProgressUpdates: () => void },
+      "startProgressUpdates",
+    );
+    const internals = engine as unknown as {
+      audio: FakeAudio;
+      companionAudio: FakeAudio | null;
+    };
+
+    engine.on("pause", onPause);
+
+    const primary = internals.audio;
+    const companion = new FakeAudio();
+    companion.paused = false;
+    internals.companionAudio = companion;
+    primary.paused = false;
+
+    primary.pause();
+
+    expect(startProgressUpdatesSpy).toHaveBeenCalled();
+    expect(onPause).not.toHaveBeenCalled();
+    expect(engine.paused).toBe(false);
+  });
+
   it("starts companion audio muted before unmuting split direct playback", async () => {
     const engine = new AudioEngine();
 

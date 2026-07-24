@@ -136,7 +136,7 @@ vi.mock("@/lib/routePreload", () => ({
 
 function renderAppSidebar(initialEntry = "/app") {
   return render(
-    <MemoryRouter initialEntries={[initialEntry]}>
+    <MemoryRouter initialEntries={[initialEntry]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <AppSidebar />
       <LocationDisplay />
     </MemoryRouter>,

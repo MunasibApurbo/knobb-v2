@@ -7,21 +7,6 @@ type LandingAnimationOptions = {
   prefersReducedMotion?: boolean;
 };
 
-const FEATURED_CARD_CONTENT = [
-  { eyebrow: "TRACK 01", title: "Sub Urban", subtitle: "Cradles" },
-  { eyebrow: "TRACK 02", title: "Imagine Dragons", subtitle: "Believer" },
-  { eyebrow: "TRACK 03", title: "Bebe Rexha", subtitle: "I'm a Mess" },
-  { eyebrow: "TRACK 04", title: "Billie Eilish", subtitle: "Happier Than Ever" },
-  { eyebrow: "TRACK 05", title: "The Weeknd", subtitle: "Die For You" },
-  { eyebrow: "TRACK 06", title: "The Weeknd", subtitle: "Blinding Lights" },
-  { eyebrow: "TRACK 07", title: "The Weeknd", subtitle: "Dancing In The Flames" },
-  { eyebrow: "TRACK 08", title: "The Weeknd", subtitle: "Double Fantasy" },
-  { eyebrow: "TRACK 09", title: "The Weeknd", subtitle: "Sao Paulo" },
-  { eyebrow: "TRACK 10", title: "The Weeknd", subtitle: "Kiss Land" },
-  { eyebrow: "TRACK 11", title: "The Weeknd", subtitle: "Sacrifice" },
-  { eyebrow: "TRACK 12", title: "KNOBB", subtitle: "Open Player" },
-] as const;
-
 export function startLandingAnimations(
   container: HTMLDivElement,
   options: LandingAnimationOptions = {},
@@ -44,7 +29,7 @@ export function startLandingAnimations(
         smoothWheel: true,
         syncTouch: true,
         syncTouchLerp: 0.1,
-        wheelMultiplier: 0.76,
+        wheelMultiplier: 0.92,
         touchMultiplier: 1.06,
         infinite: false,
       });
@@ -76,57 +61,46 @@ export function startLandingAnimations(
     // 4. Featured Work (Optimized Coordinate Generator)
     const initFeatured = () => {
       if (!shouldUseInteractiveDesktopMotion) return;
-      const featuredTitles = container.querySelector(".featured-titles");
       const imagesContainer = container.querySelector(".featured-images");
-      if (!featuredTitles) return;
+      const featuredTitles = container.querySelector(".featured-titles");
+      if (!imagesContainer || !featuredTitles) return;
 
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const featuredImgCards: HTMLElement[] = [];
+      const excludedIndices = [1, 3, 4, 5];
+      const validIndices = Array.from({ length: 61 }, (_, i) => i + 1).filter((idx) => !excludedIndices.includes(idx));
 
-      if (imagesContainer) {
-        const cardCount = 18;
+      const generateZonePos = (index: number) => {
+        const zone = index % 8;
+        let x;
+        let y;
+        switch (zone) {
+          case 0: x = Math.random() * (vw * 0.4); y = Math.random() * (vh * 0.4); break;
+          case 1: x = vw + Math.random() * (vw * 0.4); y = Math.random() * (vh * 0.4); break;
+          case 2: x = Math.random() * (vw * 0.4); y = vh + Math.random() * (vh * 0.4); break;
+          case 3: x = vw + Math.random() * (vw * 0.4); y = vh + Math.random() * (vh * 0.4); break;
+          case 4: x = Math.random() * (vw * 0.2); y = vh * 0.4 + Math.random() * (vh * 0.6); break;
+          case 5: x = vw * 1.8 + Math.random() * (vw * 0.2); y = vh * 0.4 + Math.random() * (vh * 0.6); break;
+          case 6: x = vw * 0.4 + Math.random() * (vw * 1.2); y = Math.random() * (vh * 0.2); break;
+          case 7: x = vw * 0.4 + Math.random() * (vw * 1.2); y = vh * 1.8 + Math.random() * (vh * 0.2); break;
+          default: x = Math.random() * (vw * 2); y = Math.random() * (vh * 2);
+        }
+        return { x, y };
+      };
 
-        const generateZonePos = (index: number) => {
-          const zone = index % 8;
-          let x;
-          let y;
-          switch (zone) {
-            case 0: x = Math.random() * (vw * 0.4); y = Math.random() * (vh * 0.4); break;
-            case 1: x = vw + Math.random() * (vw * 0.4); y = Math.random() * (vh * 0.4); break;
-            case 2: x = Math.random() * (vw * 0.4); y = vh + Math.random() * (vh * 0.4); break;
-            case 3: x = vw + Math.random() * (vw * 0.4); y = vh + Math.random() * (vh * 0.4); break;
-            case 4: x = Math.random() * (vw * 0.2); y = vh * 0.4 + Math.random() * (vh * 0.6); break;
-            case 5: x = vw * 1.8 + Math.random() * (vw * 0.2); y = vh * 0.4 + Math.random() * (vh * 0.6); break;
-            case 6: x = vw * 0.4 + Math.random() * (vw * 1.2); y = Math.random() * (vh * 0.2); break;
-            case 7: x = vw * 0.4 + Math.random() * (vw * 1.2); y = vh * 1.8 + Math.random() * (vh * 0.2); break;
-            default: x = Math.random() * (vw * 2); y = Math.random() * (vh * 2);
-          }
-          return { x, y };
-        };
+      imagesContainer.innerHTML = "";
+      validIndices.forEach((idx, i) => {
+        const pos = generateZonePos(i);
+        const card = document.createElement("div");
+        card.className = `featured-img-card featured-img-card-${idx}`;
+        card.innerHTML = `<img src="/images/featured/feat-${idx}.webp" loading="lazy" decoding="async" width="300" height="300" alt="" />`;
+        card.dataset.x = pos.x.toString();
+        card.dataset.y = pos.y.toString();
+        gsap.set(card, { x: pos.x, y: pos.y, z: -1500, scale: 0, force3D: true, visibility: "hidden" });
+        imagesContainer.appendChild(card);
+      });
 
-        imagesContainer.innerHTML = "";
-        Array.from({ length: cardCount }, (_, index) => index).forEach((index) => {
-          const pos = generateZonePos(index);
-          const content = FEATURED_CARD_CONTENT[index % FEATURED_CARD_CONTENT.length];
-          const card = document.createElement("div");
-          card.className = "featured-img-card";
-          card.innerHTML = `
-            <div class="featured-card-eyebrow">${content.eyebrow}</div>
-            <div class="featured-card-title">${content.title}</div>
-            <div class="featured-card-subtitle">${content.subtitle}</div>
-          `;
-          card.dataset.x = pos.x.toString();
-          card.dataset.y = pos.y.toString();
-          gsap.set(card, { x: pos.x, y: pos.y, z: -1500, scale: 0, force3D: true, visibility: "hidden" });
-          imagesContainer.appendChild(card);
-        });
-
-        featuredImgCards.push(
-          ...Array.from(imagesContainer.querySelectorAll<HTMLElement>(".featured-img-card")),
-        );
-      }
-
+      const featuredImgCards = Array.from(imagesContainer.querySelectorAll<HTMLElement>(".featured-img-card"));
       const moveDistance = vw * 4;
 
       ScrollTrigger.create({

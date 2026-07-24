@@ -53,7 +53,7 @@ declare global {
 }
 
 const YOUTUBE_IFRAME_API_URL = "https://www.youtube.com/iframe_api";
-const YOUTUBE_PROGRESS_INTERVAL_MS = 250;
+const YOUTUBE_PROGRESS_INTERVAL_MS = 100;
 const YOUTUBE_PLAYER_STATE_ENDED = 0;
 const YOUTUBE_PLAYER_STATE_PLAYING = 1;
 const YOUTUBE_PLAYER_STATE_PAUSED = 2;
@@ -65,7 +65,6 @@ function isActiveYoutubePlayerState(state: number | null | undefined) {
 
 class YoutubeEmbedManager {
   private apiPromise: Promise<YoutubeApiNamespace> | null = null;
-  private currentVideoId: string | null = null;
   private globalHost: HTMLDivElement | null = null;
   private readonly listeners: { [K in YoutubeEmbedEventName]: Set<YoutubeEmbedEventMap[K]> } = {
     ended: new Set(),
@@ -115,12 +114,7 @@ class YoutubeEmbedManager {
   }
 
   attachHost(host: HTMLElement) {
-    const previousHost = this.mountNode?.parentElement;
     this.moveMountNodeToHost(host);
-
-    if (previousHost === this.globalHost && host !== this.globalHost) {
-      this.recreatePlayerInVisibleHost();
-    }
   }
 
   isAttachedToHost(host: HTMLElement) {
@@ -164,7 +158,6 @@ class YoutubeEmbedManager {
   }
 
   async load(videoId: string, options: { autoplay?: boolean; startSeconds?: number } = {}) {
-    this.currentVideoId = videoId;
     await this.waitForVisibleHost();
     const player = await this.ensurePlayer();
 
@@ -226,7 +219,6 @@ class YoutubeEmbedManager {
   }
 
   reset() {
-    this.currentVideoId = null;
     this.stopProgressUpdates();
     const stopVideo = this.getPlayerMethod("stopVideo");
     const pauseVideo = this.getPlayerMethod("pauseVideo");
@@ -306,34 +298,6 @@ class YoutubeEmbedManager {
     };
 
     window.requestAnimationFrame(sync);
-  }
-
-  private recreatePlayerInVisibleHost() {
-    if (!this.currentVideoId || !this.mountNode || !this.player) {
-      return;
-    }
-
-    const startSeconds = this.getCurrentTime();
-    const autoplay = !this.isPaused();
-
-    this.stopProgressUpdates();
-
-    try {
-      this.getPlayerMethod("destroy")?.();
-    } catch {
-      // Ignore destroy failures and try to recreate anyway.
-    }
-
-    this.player = null;
-    this.playerPromise = null;
-    this.mountNode.innerHTML = "";
-
-    void this.load(this.currentVideoId, {
-      autoplay,
-      startSeconds,
-    }).catch((error) => {
-      this.emit("error", error instanceof Error ? error.message : String(error || "Failed to rebuild YouTube embed"));
-    });
   }
 
   private startProgressUpdates() {
@@ -483,8 +447,8 @@ class YoutubeEmbedManager {
         }
 
         const rect = parent.getBoundingClientRect();
-        const isMountedInVisibleHost = parent !== this.globalHost && rect.width > 0 && rect.height > 0;
-        if (isMountedInVisibleHost) {
+        const hasUsableHostFrame = rect.width > 0 && rect.height > 0;
+        if (hasUsableHostFrame) {
           this.syncIframeLayout();
           resolve();
           return;

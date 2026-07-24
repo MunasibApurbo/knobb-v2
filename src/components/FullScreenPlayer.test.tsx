@@ -1,5 +1,5 @@
 import { useEffect, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import { FullScreenPlayer } from "@/components/FullScreenPlayer";
 import {
@@ -27,6 +27,9 @@ const embedAttachHost = vi.fn();
 const embedIsAttachedToHost = vi.fn(() => false);
 const embedReturnToGlobalHost = vi.fn();
 const sharedVideoElement = document.createElement("video");
+let readyStateValue = 4;
+let videoWidthValue = 1920;
+let videoHeightValue = 1080;
 const attachMediaElementToHost = vi.fn((host: HTMLElement) => {
   host.appendChild(sharedVideoElement);
 });
@@ -36,11 +39,14 @@ let mockLyricsAvailability: "available" | "empty" = "available";
 let mockShowFullScreenLyrics = true;
 let mockFullScreenBackgroundBlur = 100;
 let mockFullScreenBackgroundDarkness = 58;
+let mockSeekbarStyle: "visualizer" | "capsule" = "visualizer";
 let mockPlaybackMode: "native" | "youtube-embed" = "native";
 let mockAllowHeavyBlur = false;
+let mockMotionEnabled = false;
 let mockIsPlaying = true;
 let mockRepeatMode: "off" | "all" | "one" = "off";
 let latestTrackOptionsMenuProps: Record<string, unknown> | null = null;
+let latestSeekRowProps: Record<string, unknown> | null = null;
 let mockCurrentTrack: Track = {
   id: "track-1",
   title: "Here All Night",
@@ -175,7 +181,10 @@ vi.mock("@/components/LyricsPanel", () => ({
 }));
 
 vi.mock("@/components/player/PlayerSeekRow", () => ({
-  PlayerSeekRow: () => <div>Seek row</div>,
+  PlayerSeekRow: (props: Record<string, unknown>) => {
+    latestSeekRowProps = props;
+    return <div>Seek row</div>;
+  },
 }));
 
 vi.mock("@/components/ConnectDeviceDialog", () => ({
@@ -218,6 +227,7 @@ vi.mock("@/contexts/PlayerContext", () => ({
 vi.mock("@/contexts/SettingsContext", () => ({
   useSettings: () => ({
     lyricsSyncMode: "follow",
+    seekbarStyle: mockSeekbarStyle,
     showFullScreenLyrics: mockShowFullScreenLyrics,
     fullScreenBackgroundBlur: mockFullScreenBackgroundBlur,
     fullScreenBackgroundDarkness: mockFullScreenBackgroundDarkness,
@@ -235,7 +245,7 @@ vi.mock("@/hooks/useMotionPreferences", () => ({
   useMotionPreferences: () => ({
     allowHeavyBlur: mockAllowHeavyBlur,
     preferLightweightMotion: true,
-    motionEnabled: false,
+    motionEnabled: mockMotionEnabled,
     websiteMode: "default",
   }),
 }));
@@ -295,6 +305,20 @@ describe("FullScreenPlayer", () => {
       configurable: true,
       value: MouseEvent,
     });
+    Object.defineProperties(sharedVideoElement, {
+      readyState: {
+        configurable: true,
+        get: () => readyStateValue,
+      },
+      videoWidth: {
+        configurable: true,
+        get: () => videoWidthValue,
+      },
+      videoHeight: {
+        configurable: true,
+        get: () => videoHeightValue,
+      },
+    });
   });
 
   beforeEach(() => {
@@ -302,10 +326,15 @@ describe("FullScreenPlayer", () => {
     mockShowFullScreenLyrics = true;
     mockFullScreenBackgroundBlur = 100;
     mockFullScreenBackgroundDarkness = 58;
+    mockSeekbarStyle = "visualizer";
     mockPlaybackMode = "native";
     mockAllowHeavyBlur = false;
+    mockMotionEnabled = false;
     mockIsPlaying = true;
     mockRepeatMode = "off";
+    readyStateValue = 4;
+    videoWidthValue = 1920;
+    videoHeightValue = 1080;
     latestTrackOptionsMenuProps = null;
     mockCurrentTrack = {
       id: "track-1",
@@ -356,6 +385,7 @@ describe("FullScreenPlayer", () => {
       },
     ];
     latestLyricsPanelProps = null;
+    latestSeekRowProps = null;
     navigate.mockReset();
     toggleFullScreen.mockReset();
     setFullScreen.mockReset();
@@ -447,6 +477,22 @@ describe("FullScreenPlayer", () => {
     expect(screen.getByLabelText("Close full screen")).toHaveAttribute("title", "Close full screen (Esc)");
   });
 
+  it("closes full-screen mode when clicking the backdrop area", () => {
+    render(<FullScreenPlayer />);
+
+    fireEvent.click(screen.getByTestId("fullscreen-backdrop"));
+
+    expect(setFullScreen).toHaveBeenCalledWith(false);
+  });
+
+  it("keeps full-screen mode open when clicking the player content", () => {
+    render(<FullScreenPlayer />);
+
+    fireEvent.click(screen.getByTestId("fullscreen-media-column"));
+
+    expect(setFullScreen).not.toHaveBeenCalled();
+  });
+
   it("hides the empty lyrics state when no lyrics are available", () => {
     mockLyricsAvailability = "empty";
 
@@ -495,10 +541,42 @@ describe("FullScreenPlayer", () => {
     expect(shell.style.backgroundColor).toBe("rgba(0, 0, 0, 0.22)");
   });
 
+  it("passes the selected seekbar style through to the fullscreen seek row", () => {
+    mockSeekbarStyle = "capsule";
+
+    render(<FullScreenPlayer />);
+
+    expect(latestSeekRowProps?.variant).toBe("capsule");
+  });
+
   it("softens lyric clipping with a viewport fade mask for regular tracks", () => {
     render(<FullScreenPlayer />);
 
     expect((screen.getByTestId("fullscreen-lyrics-viewport") as HTMLDivElement).style.maskImage).toContain("linear-gradient");
+  });
+
+  it("keeps transform-based shell motion for artwork-only fullscreen", () => {
+    mockMotionEnabled = true;
+
+    render(<FullScreenPlayer />);
+
+    expect(screen.getByTestId("fullscreen-player-shell")).toHaveClass("will-change-[transform,opacity]");
+    expect(screen.getByTestId("fullscreen-player-shell")).not.toHaveClass("will-change-[opacity]");
+  });
+
+  it("uses opacity-only shell motion for live video fullscreen", () => {
+    mockMotionEnabled = true;
+    mockCurrentTrack = {
+      ...mockCurrentTrack,
+      id: "video-1",
+      sourceId: "video-1",
+      isVideo: true,
+    };
+
+    render(<FullScreenPlayer />);
+
+    expect(screen.getByTestId("fullscreen-player-shell")).toHaveClass("will-change-[opacity]");
+    expect(screen.getByTestId("fullscreen-player-shell")).not.toHaveClass("will-change-[transform,opacity]");
   });
 
   it("uses the dedicated video lyrics panel styling for music videos", () => {
@@ -539,7 +617,7 @@ describe("FullScreenPlayer", () => {
     expect(embedReturnToGlobalHost).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the fullscreen YouTube embed surface for YT tracks even when they are not flagged as native video", () => {
+  it("keeps audio-only YouTube tracks on artwork in fullscreen to avoid disrupting playback", () => {
     mockPlaybackMode = "youtube-embed";
     embedIsAttachedToHost.mockReturnValue(true);
     mockCurrentTrack = {
@@ -553,9 +631,9 @@ describe("FullScreenPlayer", () => {
     const { getByTestId } = render(<FullScreenPlayer />);
     const fullscreenHost = getByTestId("fullscreen-media-column").querySelector(".h-full.w-full.bg-black");
 
-    expect(embedAttachHost).toHaveBeenCalledTimes(1);
-    expect(fullscreenHost).not.toHaveClass("hidden");
-    expect(screen.queryByAltText(mockCurrentTrack.title)).not.toBeInTheDocument();
+    expect(embedAttachHost).not.toHaveBeenCalled();
+    expect(fullscreenHost).toHaveClass("hidden");
+    expect(screen.getByAltText(mockCurrentTrack.title)).toBeInTheDocument();
   });
 
   it("does not return the native video to the global host after another surface reattaches it", () => {
@@ -591,6 +669,34 @@ describe("FullScreenPlayer", () => {
     const fullscreenHost = getByTestId("fullscreen-media-column").querySelector(".pointer-events-none.h-full.w-full.bg-black");
 
     expect(fullscreenHost?.querySelector("video")).toBe(sharedVideoElement);
-    expect(sharedVideoElement).toHaveClass("pointer-events-none", "h-full", "w-full", "object-contain");
+    expect(sharedVideoElement).toHaveClass("pointer-events-none", "h-full", "w-full", "bg-black", "object-contain");
+    expect(sharedVideoElement.poster).toContain("/cover.jpg");
+  });
+
+  it("keeps artwork visible until a native fullscreen video paints a frame", () => {
+    readyStateValue = 0;
+    videoWidthValue = 0;
+    videoHeightValue = 0;
+    mockCurrentTrack = {
+      ...mockCurrentTrack,
+      id: "video-1",
+      sourceId: "video-1",
+      isVideo: true,
+    };
+
+    const { getByTestId } = render(<FullScreenPlayer />);
+    const fallbackArtwork = getByTestId("fullscreen-media-column").querySelector('img[aria-hidden="true"]');
+
+    expect(fallbackArtwork).toHaveClass("opacity-100");
+
+    act(() => {
+      readyStateValue = 4;
+      videoWidthValue = 1920;
+      videoHeightValue = 1080;
+      sharedVideoElement.dispatchEvent(new Event("loadeddata"));
+      sharedVideoElement.dispatchEvent(new Event("canplay"));
+    });
+
+    expect(fallbackArtwork).toHaveClass("opacity-0");
   });
 });

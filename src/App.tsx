@@ -1,8 +1,8 @@
 import { Suspense, lazy, useEffect } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 import { NavigationIntentPreloader } from "@/components/NavigationIntentPreloader";
 import { applyMetadata, getRouteMetadata } from "@/lib/metadata";
-import { APP_HOME_PATH, CONTACT_PATH, PUBLIC_HOME_PATH } from "@/lib/routes";
+import { CONTACT_PATH, PUBLIC_HOME_PATH } from "@/lib/routes";
 
 const LandingPage = lazy(() => import("./pages/LandingPage"));
 const LandingContactPage = lazy(() => import("./pages/landing/LandingContactPage"));
@@ -34,18 +34,13 @@ function RouteMetadataEffect() {
 }
 
 const App = () => {
-  const isDesktopApp = typeof window !== "undefined" && Boolean(window.knobbDesktop?.isDesktopApp);
-
   return (
-    <BrowserRouter>
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <NavigationIntentPreloader />
       <RouteMetadataEffect />
       <Suspense fallback={<AppRouteFallback />}>
         <Routes>
-          <Route
-            path={PUBLIC_HOME_PATH}
-            element={isDesktopApp ? <Navigate to={APP_HOME_PATH} replace /> : <LandingPage />}
-          />
+          <Route path={PUBLIC_HOME_PATH} element={<LandingPage />} />
           <Route path={CONTACT_PATH} element={<LandingContactPage />} />
           <Route path="*" element={<InternalApp />} />
         </Routes>

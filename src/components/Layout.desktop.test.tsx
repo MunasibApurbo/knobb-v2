@@ -482,6 +482,48 @@ describe("Layout desktop shell", () => {
     expect(screen.getByTestId("sidebar-state")).toHaveTextContent("expanded");
   });
 
+  it("measures the desktop player dock and exposes its live height to layout spacing", async () => {
+    const getBoundingClientRectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function mockRect() {
+      if (this.getAttribute("data-testid") === "bottom-player-dock") {
+        return {
+          x: 0,
+          y: 0,
+          width: 1440,
+          height: 134,
+          top: 0,
+          right: 1440,
+          bottom: 134,
+          left: 0,
+          toJSON: () => ({}),
+        };
+      }
+
+      return {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
+        toJSON: () => ({}),
+      };
+    });
+
+    try {
+      const { container } = renderLayout();
+
+      await screen.findByTestId("bottom-player-dock");
+
+      await waitFor(() => {
+        expect(container.querySelector("[data-shell-width]")?.getAttribute("style")).toContain("--desktop-player-dock-height: 134px");
+      });
+    } finally {
+      getBoundingClientRectSpy.mockRestore();
+    }
+  });
+
   it("keeps the right panel open when the resizer reports an incidental collapse", async () => {
     renderLayout();
 
@@ -591,9 +633,9 @@ describe("Layout desktop shell", () => {
     });
 
     const shell = container.querySelector("[data-shell-density]");
-    expect(shell).toHaveAttribute("data-shell-density", "comfortable");
+    expect(shell).toHaveAttribute("data-shell-density", "compact");
     expect(shell).toHaveAttribute("data-shell-height", "tall");
-    expect(Number(shell?.getAttribute("style")?.match(/--app-ui-scale:\s*([0-9.]+)/)?.[1] ?? 0)).toBeGreaterThanOrEqual(0.76);
+    expect(Number(shell?.getAttribute("style")?.match(/--app-ui-scale:\s*([0-9.]+)/)?.[1] ?? 0)).toBeGreaterThanOrEqual(0.73);
 
     fireEvent.click(screen.getByTestId("app-shell-sidebar-resize-collapsed-trigger"));
 
@@ -687,9 +729,9 @@ describe("Layout desktop shell", () => {
     await screen.findByTestId("right-panel");
 
     const shell = container.querySelector("[data-shell-density]");
-    expect(shell).toHaveAttribute("data-shell-density", "compact");
+    expect(shell).toHaveAttribute("data-shell-density", "dense");
     expect(shell).toHaveAttribute("data-shell-height", "medium");
-    expect(Number(shell?.getAttribute("style")?.match(/--app-ui-scale:\s*([0-9.]+)/)?.[1] ?? 0)).toBeGreaterThanOrEqual(0.68);
+    expect(Number(shell?.getAttribute("style")?.match(/--app-ui-scale:\s*([0-9.]+)/)?.[1] ?? 0)).toBeGreaterThanOrEqual(0.66);
   });
 
   it("treats taller-display browser chrome as a medium-height desktop shell", async () => {
@@ -710,8 +752,33 @@ describe("Layout desktop shell", () => {
     await screen.findByTestId("right-panel");
 
     const shell = container.querySelector("[data-shell-density]");
-    expect(shell).toHaveAttribute("data-shell-density", "compact");
+    expect(shell).toHaveAttribute("data-shell-density", "dense");
     expect(shell).toHaveAttribute("data-shell-height", "medium");
+  });
+
+  it("treats a 1366x768 laptop window as a compact desktop shell", async () => {
+    window.innerWidth = 1366;
+    window.innerHeight = 768;
+    Object.defineProperty(window, "screen", {
+      configurable: true,
+      value: {
+        availWidth: 1366,
+        width: 1366,
+        availHeight: 768,
+        height: 768,
+      },
+    });
+
+    const { container } = renderLayout();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("app-sidebar")).toBeInTheDocument();
+    });
+
+    const shell = container.querySelector("[data-shell-density]");
+    expect(shell).toHaveAttribute("data-shell-width", "full");
+    expect(shell).toHaveAttribute("data-shell-density", "compact");
+    expect(shell).toHaveAttribute("data-shell-height", "tall");
   });
 
   it("undocks the right panel in narrow windows and restores it after expanding again", async () => {

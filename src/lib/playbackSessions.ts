@@ -53,30 +53,6 @@ export function getPlaybackDeviceName() {
   if (typeof navigator === "undefined") return "This browser";
 
   const userAgent = navigator.userAgent.toLowerCase();
-  const desktopPlatform = typeof window !== "undefined" && window.knobbDesktop?.isDesktopApp
-    ? window.knobbDesktop.platform
-    : userAgent.includes("electron/")
-      ? navigator.platform
-      : null;
-  const normalizedDesktopPlatform = typeof desktopPlatform === "string"
-    ? desktopPlatform.toLowerCase()
-    : "";
-
-  if (normalizedDesktopPlatform) {
-    const platform = normalizedDesktopPlatform.includes("iphone") || normalizedDesktopPlatform.includes("ipad")
-      ? "iPhone"
-      : normalizedDesktopPlatform.includes("android")
-        ? "Android"
-        : normalizedDesktopPlatform.includes("darwin") || normalizedDesktopPlatform.includes("mac")
-          ? "Mac"
-          : normalizedDesktopPlatform.includes("win")
-            ? "Windows"
-            : normalizedDesktopPlatform.includes("linux")
-              ? "Linux"
-              : "Desktop";
-
-    return `Knobb Desktop on ${platform}`;
-  }
 
   const browser = userAgent.includes("edg/")
     ? "Edge"

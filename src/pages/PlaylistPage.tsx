@@ -167,7 +167,11 @@ export default function PlaylistPage() {
     toast.info(`Downloading ${playlist.title}...`);
 
     const quality = downloadFormat === "flac" ? "LOSSLESS" : "HIGH";
-    const result = await downloadTracks(tracks, quality);
+    const result = await downloadTracks(tracks, quality, {
+      title: playlist.title,
+      coverUrl: playlist.coverUrl || tracks[0]?.coverUrl || null,
+      collectionType: "playlist",
+    });
 
     setIsDownloading(false);
 

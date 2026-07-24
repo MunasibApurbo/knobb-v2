@@ -64,7 +64,7 @@ describe("TrackListRow", () => {
 
   it("renders the default album column alongside desktop metadata", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <TrackListRow
           index={0}
           isCurrent={false}
@@ -85,7 +85,7 @@ describe("TrackListRow", () => {
     const onPlay = vi.fn();
 
     render(
-      <MemoryRouter>
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <TrackListRow
           index={0}
           isCurrent={false}
@@ -107,7 +107,7 @@ describe("TrackListRow", () => {
 
   it("allocates enough action width for double-slot controls", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <TrackListRow
           index={0}
           isCurrent={false}
@@ -133,7 +133,7 @@ describe("TrackListRow", () => {
     const onDragHandleStart = vi.fn();
 
     render(
-      <MemoryRouter>
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <TrackListRow
           data-testid="track-row"
           index={0}
@@ -155,7 +155,7 @@ describe("TrackListRow", () => {
 
   it("uses the dynamic accent fill for the current track row", () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <TrackListRow
           data-testid="track-row"
           index={0}

@@ -91,7 +91,6 @@ export const TrackCard = memo(function TrackCard({
       onPointerDown={warmPlayback}
       className={playable ? "" : "cursor-not-allowed opacity-70 hover:bg-white/[0.01]"}
       aria-disabled={!playable}
-      disableDepthMotion={lightweight}
       hoverProfile={lightweight ? "static" : "auto"}
     >
       <div className="relative aspect-square w-full overflow-hidden shadow-sm">
@@ -234,7 +233,6 @@ export const HomeAlbumCard = memo(function HomeAlbumCard({
       onMouseEnter={preloadAlbumRoute}
       onFocus={preloadAlbumRoute}
       onPointerDown={preloadAlbumRoute}
-      disableDepthMotion={lightweight}
       hoverProfile={lightweight ? "static" : "auto"}
     >
       <div className="relative aspect-square w-full overflow-hidden bg-muted shadow-sm">
@@ -444,7 +442,6 @@ export const PlaylistCard = memo(function PlaylistCard({
       onMouseEnter={preloadPlaylistRoute}
       onFocus={preloadPlaylistRoute}
       onPointerDown={preloadPlaylistRoute}
-      disableDepthMotion={lightweight}
       hoverProfile={lightweight ? "static" : "auto"}
     >
       <div className="relative aspect-square w-full overflow-hidden bg-muted shadow-sm">

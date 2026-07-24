@@ -35,6 +35,7 @@ import { useLikedSongs } from "@/contexts/LikedSongsContext";
 import { usePlayer, usePlayerTimeline } from "@/contexts/PlayerContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useMotionPreferences } from "@/hooks/useMotionPreferences";
+import { useSmoothedPlaybackTime } from "@/hooks/useSmoothedPlaybackTime";
 import { formatAudioQualityLabel, getPlayableAudioQualityForTrack } from "@/lib/audioQuality";
 import { getTrackSource } from "@/lib/librarySources";
 import {
@@ -87,7 +88,7 @@ export function BottomPlayer(_props: BottomPlayerProps = {}) {
   } = usePlayer();
   const { isLiked, toggleLike } = useLikedSongs();
   const { currentTime, duration: timelineDuration, pendingSeekTime } = usePlayerTimeline();
-  const { bottomPlayerStyle, playerButtonsLayout, titleLineMode, explicitBadgeVisibility } = useSettings();
+  const { bottomPlayerStyle, playerButtonsLayout, titleLineMode, explicitBadgeVisibility, qualityBadgeVisibility, seekbarStyle } = useSettings();
   const { motionEnabled, allowHeavyBlur, allowShellAmbientMotion, preferLightweightMotion, websiteMode } = useMotionPreferences();
   const motionProfile = getMotionProfile(websiteMode);
   const playerMotionEnabled = motionEnabled && !preferLightweightMotion;
@@ -105,7 +106,13 @@ export function BottomPlayer(_props: BottomPlayerProps = {}) {
   const artworkUrl = getTrackArtworkUrl(currentTrack);
   const trackDuration = currentTrack.duration;
   const resolvedDuration = timelineDuration || trackDuration;
-  const resolvedCurrentTime = pendingSeekTime ?? currentTime;
+  const smoothedCurrentTime = useSmoothedPlaybackTime({
+    currentTime,
+    duration: resolvedDuration,
+    isPlaying,
+    playbackSpeed,
+  });
+  const resolvedCurrentTime = pendingSeekTime ?? smoothedCurrentTime;
   const playerProgressPercent = `${Math.min(Math.max((resolvedCurrentTime / Math.max(resolvedDuration, 1)) * 100, 0), 100)}%`;
   const displayedAudioQuality = resolvedAudioQuality || getPlayableAudioQualityForTrack(
     quality,
@@ -405,7 +412,7 @@ linear-gradient(180deg, hsl(0 0% 100% / 0.08), hsl(0 0% 3% / 0.22) 18%, hsl(0 0%
                             className="block min-w-0 truncate text-sm leading-[1.15]"
                           />
                         </div>
-                        {displayedAudioQuality && !compactShell ? (
+                        {displayedAudioQuality && !compactShell && qualityBadgeVisibility === "show" ? (
                           <motion.span
                             className="player-quality-badge shrink-0 self-center"
                             initial={playerMotionEnabled ? { opacity: 0, scale: 0.92 } : false}
@@ -462,7 +469,7 @@ linear-gradient(180deg, hsl(0 0% 100% / 0.08), hsl(0 0% 3% / 0.22) 18%, hsl(0 0%
             motionEnabled={motionEnabled}
             motionProfile={motionProfile}
             onSeek={seek}
-            variant="visualizer"
+            variant={seekbarStyle}
           />
         </div>
       </motion.div>

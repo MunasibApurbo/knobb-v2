@@ -15,7 +15,8 @@ const storageMocks = vi.hoisted(() => ({
 
 const supabaseMocks = vi.hoisted(() => {
   const order = vi.fn(async () => ({ data: [], error: null }));
-  const select = vi.fn(() => ({ order }));
+  const eq = vi.fn(() => ({ order }));
+  const select = vi.fn(() => ({ eq }));
   const deleteEqAlbum = vi.fn(async () => ({ error: null }));
   const deleteEqUser = vi.fn(() => ({ eq: deleteEqAlbum }));
   const deleteFn = vi.fn(() => ({ eq: deleteEqUser }));
@@ -27,6 +28,7 @@ const supabaseMocks = vi.hoisted(() => {
 
   return {
     order,
+    eq,
     select,
     deleteEqAlbum,
     deleteEqUser,
@@ -79,6 +81,7 @@ describe("useSavedAlbums", () => {
     storageMocks.getItem.mockReset();
     storageMocks.setItem.mockReset();
     supabaseMocks.order.mockClear();
+    supabaseMocks.eq.mockClear();
     supabaseMocks.select.mockClear();
     supabaseMocks.deleteEqAlbum.mockClear();
     supabaseMocks.deleteEqUser.mockClear();

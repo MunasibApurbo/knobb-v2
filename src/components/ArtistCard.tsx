@@ -111,7 +111,6 @@ export const ArtistCard = memo(function ArtistCard({
       onFocus={preloadArtistRoute}
       onPointerDown={preloadArtistRoute}
       className={className}
-      disableDepthMotion={lightweight}
       hoverProfile={lightweight ? "static" : "auto"}
     >
       <div className="relative aspect-square w-full overflow-hidden bg-muted shadow-sm">

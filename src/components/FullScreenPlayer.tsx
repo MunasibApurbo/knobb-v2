@@ -1,5 +1,25 @@
+import { ArtistsLink } from "@/components/ArtistsLink";
+import { PlayerSeekRow } from "@/components/player/PlayerSeekRow";
+import {
+  bottomPlayerActiveTransportControlClassName,
+  bottomPlayerPauseIconClassName,
+  bottomPlayerPlayIconClassName,
+  bottomPlayerPrimaryTransportControlClassName,
+  bottomPlayerSkipIconClassName,
+  bottomPlayerTransportControlClassName,
+  bottomPlayerTransportIconClassName,
+} from "@/components/player/transportControlStyles";
+import { Button } from "@/components/ui/button";
+import { useLikedSongs } from "@/contexts/LikedSongsContext";
 import { usePlayer, usePlayerTimeline } from "@/contexts/PlayerContext";
-import { motion, AnimatePresence } from "framer-motion";
+import { useSettings } from "@/contexts/SettingsContext";
+import { useMotionPreferences } from "@/hooks/useMotionPreferences";
+import { getAudioEngine } from "@/lib/audioEngine";
+import { buildTrackSharePath, navigateToTrackAlbum } from "@/lib/mediaNavigation";
+import { getMotionProfile } from "@/lib/motion";
+import { getTrackArtworkUrl } from "@/lib/trackArtwork";
+import type { Track } from "@/types/music";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Heart,
   Pause,
@@ -11,56 +31,34 @@ import {
   SkipForward,
   X,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { getTrackArtworkUrl } from "@/lib/trackArtwork";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { getAudioEngine } from "@/lib/audioEngine";
-import { useSettings } from "@/contexts/SettingsContext";
-import { useLikedSongs } from "@/contexts/LikedSongsContext";
-import { PlayerSeekRow } from "@/components/player/PlayerSeekRow";
-import {
-  bottomPlayerActiveTransportControlClassName,
-  bottomPlayerPauseIconClassName,
-  bottomPlayerPlayIconClassName,
-  bottomPlayerPrimaryTransportControlClassName,
-  bottomPlayerSkipIconClassName,
-  bottomPlayerTransportControlClassName,
-  bottomPlayerTransportIconClassName,
-} from "@/components/player/transportControlStyles";
-import { useMotionPreferences } from "@/hooks/useMotionPreferences";
-import { getMotionProfile } from "@/lib/motion";
-import { ArtistsLink } from "@/components/ArtistsLink";
-import {
-  buildTrackSharePath,
-  buildTrackShareUrl,
-  copyPlainTextToClipboard,
-  navigateToTrackAlbum,
-} from "@/lib/mediaNavigation";
+import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { getYoutubeEmbedManager } from "@/lib/youtubeEmbedManager";
-import type { Track } from "@/types/music";
-import { toast } from "sonner";
 
-const LyricsPanel = lazy(() => import("@/components/LyricsPanel").then(m => ({ default: m.LyricsPanel })));
+const LyricsPanel = lazy(() =>
+  import("@/components/LyricsPanel").then((module) => ({ default: module.LyricsPanel })),
+);
 const closeControlTransition = { duration: 0.32, ease: [0.22, 1, 0.36, 1] as const };
-const fullscreenContainerTransition = { 
-  duration: 0.48, 
-  ease: [0.22, 1, 0.36, 1] as const,
-  opacity: { duration: 0.32 }
+const fullscreenShellTransition = {
+  type: "spring" as const,
+  stiffness: 188,
+  damping: 28,
+  mass: 0.92,
 };
-const fullscreenContainerExitTransition = { 
-  duration: 0.36, 
-  ease: [0.32, 0, 0.67, 0] as const,
-  opacity: { duration: 0.22 }
-};
+
 type LyricsAvailability = "loading" | "available" | "empty";
+const FULLSCREEN_CONTROL_HIDE_DELAY_MS = 3000;
 
 type FullScreenPlayerProps = {
   onExitComplete?: () => void;
 };
 
 function hasYoutubeEmbedSource(track: Pick<Track, "source" | "sourceId"> | null | undefined) {
-  return track?.source === "youtube-music" && typeof track.sourceId === "string" && track.sourceId.trim().length > 0;
+  return (
+    track?.source === "youtube-music"
+    && typeof track.sourceId === "string"
+    && track.sourceId.trim().length > 0
+  );
 }
 
 export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
@@ -85,6 +83,7 @@ export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
   const { currentTime, duration } = usePlayerTimeline();
   const {
     lyricsSyncMode,
+    seekbarStyle,
     showFullScreenLyrics,
     fullScreenBackgroundBlur,
     fullScreenBackgroundDarkness,
@@ -94,7 +93,9 @@ export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
   const motionProfile = getMotionProfile(websiteMode);
   const immersiveMotionEnabled = motionEnabled && !preferLightweightMotion;
   const videoHostRef = useRef<HTMLDivElement>(null);
+  const artworkUrl = currentTrack ? getTrackArtworkUrl(currentTrack) : "/placeholder.svg";
   const [hasMountedYoutubeEmbedFrame, setHasMountedYoutubeEmbedFrame] = useState(false);
+  const [hasRenderedVideoFrame, setHasRenderedVideoFrame] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [showArtworkControls, setShowArtworkControls] = useState(false);
   const [lyricsAvailability, setLyricsAvailability] = useState<LyricsAvailability>("loading");
@@ -103,7 +104,10 @@ export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
 
   useEffect(() => {
     const host = videoHostRef.current;
-    const shouldAttachYoutubeEmbed = playbackMode === "youtube-embed" && hasYoutubeEmbedSource(currentTrack);
+    const shouldAttachYoutubeEmbed =
+      currentTrack?.isVideo === true
+      && playbackMode === "youtube-embed"
+      && hasYoutubeEmbedSource(currentTrack);
     if (!host || (!shouldAttachYoutubeEmbed && currentTrack?.isVideo !== true)) return;
 
     if (shouldAttachYoutubeEmbed) {
@@ -120,16 +124,69 @@ export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
     const audioEngine = getAudioEngine();
     const mediaElement = audioEngine.getMediaElement();
     if (!(mediaElement instanceof HTMLVideoElement)) return;
-    
-    mediaElement.className = "pointer-events-none h-full w-full object-contain";
+
+    const maybeMarkVideoFrameReady = () => {
+      if (mediaElement.videoWidth <= 0 || mediaElement.videoHeight <= 0 || mediaElement.readyState < 2) {
+        return;
+      }
+
+      setHasRenderedVideoFrame(true);
+    };
+
+    let videoFrameCallbackId: number | null = null;
+    const requestPaintedFrame = () => {
+      if (typeof mediaElement.requestVideoFrameCallback !== "function") {
+        maybeMarkVideoFrameReady();
+        return;
+      }
+
+      if (videoFrameCallbackId !== null) {
+        return;
+      }
+
+      videoFrameCallbackId = mediaElement.requestVideoFrameCallback(() => {
+        videoFrameCallbackId = null;
+        maybeMarkVideoFrameReady();
+      });
+    };
+
+    mediaElement.className = "pointer-events-none h-full w-full bg-black object-contain";
+    mediaElement.playsInline = true;
+    mediaElement.controls = false;
+    mediaElement.preload = "auto";
+    mediaElement.poster = artworkUrl || "";
+    mediaElement.removeAttribute("muted");
+    mediaElement.muted = false;
     audioEngine.attachMediaElementToHost(host);
+    mediaElement.addEventListener("loadeddata", requestPaintedFrame);
+    mediaElement.addEventListener("canplay", requestPaintedFrame);
+    mediaElement.addEventListener("playing", requestPaintedFrame);
+    mediaElement.addEventListener("timeupdate", requestPaintedFrame);
+    mediaElement.addEventListener("seeked", requestPaintedFrame);
+    requestPaintedFrame();
 
     return () => {
+      mediaElement.removeEventListener("loadeddata", requestPaintedFrame);
+      mediaElement.removeEventListener("canplay", requestPaintedFrame);
+      mediaElement.removeEventListener("playing", requestPaintedFrame);
+      mediaElement.removeEventListener("timeupdate", requestPaintedFrame);
+      mediaElement.removeEventListener("seeked", requestPaintedFrame);
+      if (videoFrameCallbackId !== null && typeof mediaElement.cancelVideoFrameCallback === "function") {
+        mediaElement.cancelVideoFrameCallback(videoFrameCallbackId);
+      }
       if (audioEngine.isMediaElementAttachedToHost(host)) {
         audioEngine.returnMediaElementToGlobalHost();
       }
     };
-  }, [currentTrack, currentTrack?.id, currentTrack?.isVideo, currentTrack?.source, currentTrack?.sourceId, playbackMode]);
+  }, [
+    currentTrack,
+    currentTrack?.id,
+    currentTrack?.isVideo,
+    currentTrack?.source,
+    currentTrack?.sourceId,
+    playbackMode,
+    artworkUrl,
+  ]);
 
   useEffect(() => {
     const host = videoHostRef.current;
@@ -170,7 +227,7 @@ export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
       }
       controlsTimeoutRef.current = setTimeout(() => {
         setShowControls(false);
-      }, 3000);
+      }, FULLSCREEN_CONTROL_HIDE_DELAY_MS);
     };
 
     window.addEventListener("mousemove", handleMouseMove);
@@ -203,9 +260,12 @@ export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
     setLyricsAvailability("loading");
   }, [currentTrack?.id, showFullScreenLyrics]);
 
+  useEffect(() => {
+    setHasRenderedVideoFrame(false);
+  }, [playbackMode, currentTrack?.id, currentTrack?.isVideo, currentTrack?.source, currentTrack?.sourceId]);
+
   if (!currentTrack) return null;
 
-  const artworkUrl = getTrackArtworkUrl(currentTrack);
   const normalizedBackgroundBlur = Math.min(Math.max(fullScreenBackgroundBlur, 0), 100);
   const normalizedBackgroundDarkness = Math.min(Math.max(fullScreenBackgroundDarkness, 0), 100);
   const fullscreenBackdropBlurPx = allowHeavyBlur
@@ -221,8 +281,12 @@ export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
   const canOpenTrackView = Boolean(currentTrack.album || currentTrack.albumId || trackSharePath);
   const showLyricsColumn = showFullScreenLyrics && lyricsAvailability !== "empty";
   const isNativeVideoTrack = currentTrack.isVideo === true;
-  const showsYoutubeEmbedSurface = playbackMode === "youtube-embed" && hasYoutubeEmbedSource(currentTrack);
+  const showsYoutubeEmbedSurface =
+    isNativeVideoTrack
+    && playbackMode === "youtube-embed"
+    && hasYoutubeEmbedSource(currentTrack);
   const showsVideoSurface = isNativeVideoTrack || showsYoutubeEmbedSurface;
+  const shouldUseTransformShellMotion = motionEnabled && !showsVideoSurface;
   const useAudioLyricsSplitLayout = showLyricsColumn && !showsVideoSurface;
   const mediaColumnClassName = useAudioLyricsSplitLayout
     ? "w-full min-w-0 items-end justify-center px-0 pr-[clamp(1.5rem,4vw,4.5rem)]"
@@ -260,7 +324,25 @@ export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
   const utilityControlClassName =
     "player-chrome-utility fullscreen-player-utility relative h-9 w-9 overflow-hidden rounded-md text-white/68 transition-colors hover:bg-white/10 hover:text-white";
   const likeIconClassName = "h-5 w-5";
-  const trackShareUrl = buildTrackShareUrl(currentTrack);
+  const fullscreenShellInitial = shouldUseTransformShellMotion
+    ? { opacity: 0.98, y: "102%", scale: 1 }
+    : { opacity: 0 };
+  const fullscreenShellAnimate = shouldUseTransformShellMotion
+    ? { opacity: 1, y: 0, scale: 1 }
+    : { opacity: 1 };
+  const fullscreenShellExit = shouldUseTransformShellMotion
+    ? { opacity: 0.98, y: "102%", scale: 1 }
+    : { opacity: 0 };
+  const fullscreenShellMotionClassName = shouldUseTransformShellMotion
+    ? "will-change-[transform,opacity]"
+    : "will-change-[opacity]";
+  const fullscreenShellMotionTransition = shouldUseTransformShellMotion
+    ? fullscreenShellTransition
+    : { duration: motionEnabled ? 0.18 : 0.22, ease: "easeOut" as const };
+  const handleBackdropClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    closeFullScreen();
+  };
   const handleTrackTitleClick = async () => {
     const openedAlbum = currentTrack.album || currentTrack.albumId
       ? await navigateToTrackAlbum(currentTrack, navigate)
@@ -271,103 +353,85 @@ export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
     }
   };
 
-  const handleShareTrack = async () => {
-    if (!trackShareUrl) return;
-
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      try {
-        await navigator.share({
-          title: currentTrack.title,
-          text: `${currentTrack.title} · ${currentTrack.artist}`,
-          url: trackShareUrl,
-        });
-        return;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") {
-          return;
-        }
-      }
-    }
-
-    await copyPlainTextToClipboard(trackShareUrl);
-    toast.success("Song link copied");
-  };
-
   return (
     <AnimatePresence onExitComplete={onExitComplete}>
       {isFullScreen && (
         <motion.div
-          initial={{ opacity: 0, y: immersiveMotionEnabled ? 74 : 0, scale: immersiveMotionEnabled ? 0.985 : 1 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: immersiveMotionEnabled ? 42 : 0, scale: immersiveMotionEnabled ? 0.992 : 1 }}
-          transition={immersiveMotionEnabled ? fullscreenContainerTransition : { duration: 0.22 }}
-          className={`fixed inset-0 z-[100] flex flex-col overflow-hidden text-white transition-opacity will-change-[transform,opacity] ${!showControls ? "cursor-none" : "cursor-default"}`}
+          initial={fullscreenShellInitial}
+          animate={fullscreenShellAnimate}
+          exit={fullscreenShellExit}
+          transition={fullscreenShellMotionTransition}
+          onClick={handleBackdropClick}
+          className={`fixed inset-0 z-[100] flex flex-col overflow-hidden text-white transition-opacity ${fullscreenShellMotionClassName} ${!showControls ? "cursor-none" : "cursor-default"}`}
           style={fullscreenShellStyle}
           data-testid="fullscreen-player-shell"
         >
-          <>
-              <motion.div
-                initial={immersiveMotionEnabled ? { opacity: 0, y: -24, scale: 0.92 } : false}
-                animate={{
-                  opacity: showControls ? 1 : 0,
-                  y: immersiveMotionEnabled ? (showControls ? 0 : -14) : 0,
-                  scale: immersiveMotionEnabled ? (showControls ? 1 : 0.96) : 1,
-                }}
-                exit={immersiveMotionEnabled ? { opacity: 0, y: -24, scale: 0.92 } : undefined}
-                transition={immersiveMotionEnabled ? closeControlTransition : { duration: 0.16 }}
-                className="absolute top-0 right-0 p-8 lg:p-12 z-50 pointer-events-none"
+          <motion.div
+            initial={immersiveMotionEnabled ? { opacity: 0, y: -24, scale: 0.92 } : false}
+            animate={{
+              opacity: showControls ? 1 : 0,
+              y: immersiveMotionEnabled ? (showControls ? 0 : -14) : 0,
+              scale: immersiveMotionEnabled ? (showControls ? 1 : 0.96) : 1,
+            }}
+            exit={immersiveMotionEnabled ? { opacity: 0, y: -24, scale: 0.92 } : undefined}
+            transition={immersiveMotionEnabled ? closeControlTransition : { duration: 0.16 }}
+            className="absolute top-0 right-0 z-50 p-8 pointer-events-none lg:p-12"
+          >
+            <motion.div
+              initial={false}
+              animate={{
+                rotate: immersiveMotionEnabled ? (showControls ? 0 : -10) : 0,
+                scale: immersiveMotionEnabled ? (showControls ? 1 : 0.96) : 1,
+              }}
+              exit={immersiveMotionEnabled ? { rotate: -10, scale: 0.96 } : undefined}
+              transition={immersiveMotionEnabled ? closeControlTransition : { duration: 0.16 }}
+              className="pointer-events-auto"
+            >
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Close full screen"
+                title="Close full screen (Esc)"
+                className="h-12 w-12 rounded-full text-white/40 transition-colors hover:bg-white/10 hover:text-white"
+                onClick={closeFullScreen}
               >
-                <motion.div
-                  initial={false}
-                  animate={{
-                    rotate: immersiveMotionEnabled ? (showControls ? 0 : -10) : 0,
-                    scale: immersiveMotionEnabled ? (showControls ? 1 : 0.96) : 1,
-                  }}
-                  exit={immersiveMotionEnabled ? { rotate: -10, scale: 0.96 } : undefined}
-                  transition={immersiveMotionEnabled ? closeControlTransition : { duration: 0.16 }}
-                  className="pointer-events-auto"
-                >
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Close full screen"
-                    title="Close full screen (Esc)"
-                    className="h-12 w-12 rounded-full text-white/40 hover:bg-white/10 hover:text-white transition-colors"
-                    onClick={closeFullScreen}
-                  >
-                    <X className="h-7 w-7" strokeWidth={1} />
-                  </Button>
-                </motion.div>
-              </motion.div>
+                <X className="h-7 w-7" strokeWidth={1} />
+              </Button>
+            </motion.div>
+          </motion.div>
 
-              {/* Center-Anchored Layout */}
+          {/* Center-Anchored Layout */}
+          <div
+            onClick={handleBackdropClick}
+            className={`relative min-h-0 flex-1 overflow-hidden ${
+              useAudioLyricsSplitLayout
+                ? "grid place-items-center px-[clamp(1.5rem,3vw,3rem)]"
+                : "flex items-center justify-center"
+            }`}
+            data-testid="fullscreen-backdrop"
+          >
+            {!useAudioLyricsSplitLayout ? (
+              <div className="pointer-events-none absolute inset-y-0 left-1/2 w-0 border-r border-transparent" />
+            ) : null}
+            {useAudioLyricsSplitLayout ? (
               <div
-                className={`relative flex-1 overflow-hidden min-h-0 ${
-                  useAudioLyricsSplitLayout
-                    ? "grid place-items-center px-[clamp(1.5rem,3vw,3rem)]"
-                    : "flex items-center justify-center"
-                }`}
-              >
-                {!useAudioLyricsSplitLayout ? (
-                  <div className="absolute inset-y-0 left-1/2 w-0 border-r border-transparent pointer-events-none" />
-                ) : null}
-                {useAudioLyricsSplitLayout ? (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-[clamp(2rem,7vh,5rem)] left-1/2 hidden w-px -translate-x-1/2 bg-white/8 lg:block"
-                  />
-                ) : null}
-                <div
-                  data-testid="fullscreen-layout-shell"
-                  className={useAudioLyricsSplitLayout
-                    ? "grid h-full w-full max-w-[min(96vw,140rem)] grid-cols-2 items-center gap-0"
-                    : "contents"}
-                >
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-[clamp(2rem,7vh,5rem)] left-1/2 hidden w-px -translate-x-1/2 bg-white/8 lg:block"
+              />
+            ) : null}
+            <div
+              data-testid="fullscreen-layout-shell"
+              className={
+                useAudioLyricsSplitLayout
+                  ? "grid h-full w-full max-w-[min(96vw,140rem)] grid-cols-2 items-center gap-0"
+                  : "contents"
+              }
+            >
                   <motion.div
                     data-testid="fullscreen-media-column"
-                    initial={immersiveMotionEnabled ? { opacity: 0, y: 18 } : false}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={immersiveMotionEnabled ? { delay: 0.1, duration: 0.5, ease: [0.22, 1, 0.36, 1] } : undefined}
+                    initial={immersiveMotionEnabled ? { opacity: 0 } : false}
+                    animate={{ opacity: 1 }}
+                    transition={immersiveMotionEnabled ? { delay: 0.08, duration: 0.28, ease: [0.22, 1, 0.36, 1] } : undefined}
                     className={`flex flex-col transition-[transform,opacity,flex-basis,width] duration-300 ease-out min-h-0 z-10 ${mediaColumnClassName}`}
                   >
                     <div className={`flex flex-col transition-[transform,opacity,width,max-width] duration-300 ease-out ${mediaStackClassName}`}>
@@ -375,14 +439,9 @@ export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
                       <motion.div
                         onMouseEnter={() => setShowArtworkControls(true)}
                         onMouseLeave={() => setShowArtworkControls(false)}
-                        layoutId={showsYoutubeEmbedSurface || !immersiveMotionEnabled ? undefined : "player-artwork"}
-                        transition={showsYoutubeEmbedSurface ? undefined : {
-                          type: "spring",
-                          damping: 32,
-                          stiffness: 280,
-                          mass: 0.6,
-                          restDelta: 0.001,
-                        }}
+                        initial={motionEnabled ? { opacity: 1 } : false}
+                        animate={{ opacity: 1 }}
+                        exit={motionEnabled ? { opacity: 1 } : undefined}
                         className={`group relative w-full overflow-hidden rounded-[24px] shadow-[0_40px_100px_rgba(0,0,0,0.6)] ${
                           showsYoutubeEmbedSurface ? "bg-black" : "bg-black/40 will-change-transform backface-hidden"
                         } ${
@@ -397,6 +456,15 @@ export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
                             aria-hidden="true"
                             className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
                               hasMountedYoutubeEmbedFrame ? "opacity-0" : "opacity-100"
+                            }`}
+                          />
+                        ) : isNativeVideoTrack && artworkUrl ? (
+                          <img
+                            src={artworkUrl}
+                            alt=""
+                            aria-hidden="true"
+                            className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
+                              hasRenderedVideoFrame ? "opacity-0" : "opacity-100"
                             }`}
                           />
                         ) : null}
@@ -503,6 +571,7 @@ export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
                             motionProfile={motionProfile}
                             onSeek={seek}
                             playbackSpeed={playbackSpeed}
+                            variant={seekbarStyle}
                           />
                         </motion.div>
                       </motion.div>
@@ -600,8 +669,7 @@ export function FullScreenPlayer({ onExitComplete }: FullScreenPlayerProps) {
                     </motion.div>
                   ) : null}
                 </div>
-              </div>
-          </>
+          </div>
         </motion.div>
       )}
     </AnimatePresence>

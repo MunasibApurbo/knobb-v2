@@ -171,6 +171,109 @@ describe("youtubeMusicProxy search normalization", () => {
     });
   });
 
+  it("keeps music_video search results so published hosts can use embed video playback", async () => {
+    const baseSearch = {
+      contents: [],
+      filters: ["Videos"],
+      applyFilter: vi.fn(async (filter: string) => {
+        if (filter !== "Videos") {
+          return { results: [] };
+        }
+
+        return {
+          results: [
+            {
+              item_type: "music_video",
+              musicVideoType: "MUSIC_VIDEO_TYPE_OMV",
+              endpoint: {
+                payload: {
+                  videoId: "mv-variant-123",
+                },
+              },
+              title: "Bela Bose",
+              authors: [{ name: "Anjan Dutt", channel_id: "UC999" }],
+              duration: { text: "5:01", seconds: 301 },
+            },
+          ],
+        };
+      }),
+    };
+
+    createMock.mockResolvedValue({
+      music: {
+        search: vi.fn().mockResolvedValue(baseSearch),
+      },
+    });
+
+    const { handleYoutubeMusicProxyEvent } = await import("../../server/youtubeMusicProxy.js");
+    const response = await handleYoutubeMusicProxyEvent({
+      httpMethod: "GET",
+      headers: {},
+      queryStringParameters: {
+        action: "search",
+        q: "bela bose",
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+
+    const payload = JSON.parse(response.body);
+    expect(payload.data.videos).toHaveLength(1);
+    expect(payload.data.videos[0]).toMatchObject({
+      id: "ytm-mv-variant-123",
+      sourceId: "mv-variant-123",
+      title: "Bela Bose",
+      isVideo: true,
+    });
+  });
+
+  it("treats top-card 'Music video' labels as videos instead of songs", async () => {
+    createMock.mockResolvedValue({
+      music: {
+        search: vi.fn().mockResolvedValue({
+          contents: [
+            {
+              constructor: { type: "MusicCardShelf" },
+              title: "Obak Bhalobasha",
+              subtitle: "Music video • James • 4:12",
+              on_tap: {
+                payload: {
+                  videoId: "mv-top-card-1",
+                },
+              },
+              thumbnail: {
+                contents: [
+                  {
+                    url: "https://lh3.googleusercontent.com/example-top=w60-h60",
+                    width: 60,
+                    height: 60,
+                  },
+                ],
+              },
+            },
+          ],
+          filters: [],
+          applyFilter: vi.fn(async () => null),
+        }),
+      },
+    });
+
+    const { handleYoutubeMusicProxyEvent } = await import("../../server/youtubeMusicProxy.js");
+    const response = await handleYoutubeMusicProxyEvent({
+      httpMethod: "GET",
+      headers: {},
+      queryStringParameters: {
+        action: "search",
+        q: "obak bhalobasha",
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+
+    const payload = JSON.parse(response.body);
+    expect(payload.data.topResult).toBeNull();
+  });
+
   it("ignores malformed runtime cookie values so search still works", async () => {
     process.env.YTMUSIC_COOKIE = "SAPISID=abc…def";
 

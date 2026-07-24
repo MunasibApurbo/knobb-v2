@@ -307,6 +307,20 @@ async function main() {
       : "skip or investigate if unreleased features are part of this launch",
   );
 
+  const youtubeMusicCheck = await verifyOptionalJsonRoute(
+    baseUrl,
+    "/api/youtube-music?action=search&q=test",
+    timeoutMs,
+  );
+  printResult(
+    youtubeMusicCheck.ok,
+    `JSON route ${youtubeMusicCheck.label}`,
+    youtubeMusicCheck.ok
+      ? youtubeMusicCheck.detail
+      : "YouTube Music search/playback will be unavailable until the Netlify function and redirects are deployed",
+  );
+  failed ||= !youtubeMusicCheck.ok;
+
   if (supabaseUrl) {
     const oauthChecks = await Promise.all([
       verifyOAuthAuthorize(supabaseUrl, baseUrl, "google", "accounts.google.com", timeoutMs),

@@ -62,7 +62,6 @@ import { getResolvableTidalId } from "@/lib/trackIdentity";
 import { filterPlayableTracks, isTrackPlayable } from "@/lib/trackPlayback";
 import { Track } from "@/types/music";
 import { pushAppDiagnostic } from "@/lib/appDiagnostics";
-import { subscribeToDiscordPresenceBridge, syncDiscordPresence } from "@/lib/discordPresence";
 import { subscribeToDiscordWebhookSettings, syncDiscordWebhookPresence } from "@/lib/discordWebhookPresence";
 import { useSettings } from "@/contexts/SettingsContext";
 import { showErrorToast, showInfoToast } from "@/lib/toast";
@@ -70,7 +69,7 @@ import { buildTrackKey, getTrackSource, getTrackSourceId } from "@/lib/librarySo
 import { primeMediaPlayback } from "@/lib/mediaPlaybackPrimer";
 import { warmPlaybackOrigin } from "@/lib/playbackWarmup";
 import { readStartupPerformanceBudget } from "@/lib/performanceProfile";
-import { getMediaSessionTrackArtworkUrl, getTrackArtworkUrl } from "@/lib/trackArtwork";
+import { getMediaSessionTrackArtworkUrl } from "@/lib/trackArtwork";
 import {
   formatResolvedVideoQuality,
   getVideoQualityPreference,
@@ -101,6 +100,7 @@ const TIDAL_STREAMING_OUTAGE_STORAGE_KEY = "knobb-tidal-streaming-outage";
 const TIDAL_VIDEO_PLAYBACK_PREFERENCE: VideoQualityPreference = "1080p";
 const TIDAL_PRIMARY_RESOLUTION_HEAD_START_MS = 350;
 const PLAYBACK_SOURCE_RESOLUTION_CACHE_TTL_MS = 20_000;
+const YOUTUBE_EMBED_SOURCE_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
 let mediaSessionArtworkRequestId = 0;
 type PendingSeekState = {
   expiresAt: number;
@@ -431,15 +431,11 @@ function getYoutubeEmbedSourceId(track: Pick<Track, "source" | "sourceId"> | nul
   }
 
   const normalizedSourceId = track.sourceId.trim();
-  return normalizedSourceId.length > 0 ? normalizedSourceId : null;
+  return YOUTUBE_EMBED_SOURCE_ID_PATTERN.test(normalizedSourceId) ? normalizedSourceId : null;
 }
 
 function shouldUseYoutubeEmbedPlayback(track: Pick<Track, "isVideo" | "source" | "sourceId"> | null | undefined) {
-  if (!getYoutubeEmbedSourceId(track)) {
-    return false;
-  }
-
-  return isPublishedRuntimeHost();
+  return track?.source === "youtube-music" && isPublishedRuntimeHost();
 }
 
 function isYoutubeEmbedEligibleTrack(track: Pick<Track, "isVideo" | "source" | "sourceId"> | null | undefined) {
@@ -817,7 +813,6 @@ function updateMediaSessionMetadata(track: Track | null) {
   const artist = getTrackDisplayArtist(track);
   const album = track.album?.trim() || "Unknown Album";
   const artworkUrl = getMediaSessionTrackArtworkUrl(track) || MEDIA_SESSION_FALLBACK_ARTWORK_URL;
-  const artwork = buildMediaSessionArtwork(artworkUrl);
   const metadataInit = {
     title,
     artist,
@@ -1033,7 +1028,7 @@ function shouldKeepRightPanelVisibleForEmbedVideo(
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
-  const { discordPresenceEnabled, librarySource, rightPanelAutoOpen, rightPanelDefaultTab } = useSettings();
+  const { accentSource, librarySource, rightPanelAutoOpen, rightPanelDefaultTab } = useSettings();
   const initialPlayerStateRef = useRef<PlayerState | null>(null);
   if (!initialPlayerStateRef.current) {
     initialPlayerStateRef.current = createInitialPlayerState();
@@ -1045,7 +1040,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     duration: initialPlayerStateRef.current?.duration ?? 0,
     pendingSeekTime: null,
   }));
-  const [discordPresenceBridgeVersion, setDiscordPresenceBridgeVersion] = useState(0);
   const [discordWebhookSettingsVersion, setDiscordWebhookSettingsVersion] = useState(0);
   const [engineReadyVersion, setEngineReadyVersion] = useState(0);
   const mediaSessionTrackSignature = useMemo(() => {
@@ -1238,6 +1232,37 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     track: Pick<Track, "isVideo" | "source" | "sourceId"> | null | undefined,
   ) => {
     return shouldUseYoutubeEmbedPlayback(track);
+  }, []);
+
+  const resolveYoutubeEmbedTrack = useCallback(async (track: Track) => {
+    if (!shouldUseYoutubeEmbedPlayback(track)) {
+      return track;
+    }
+
+    const existingSourceId = getYoutubeEmbedSourceId(track);
+    if (existingSourceId) {
+      return track;
+    }
+
+    const fallbackQuery = buildYoutubeMusicFallbackQuery(track);
+    if (!fallbackQuery) {
+      return track;
+    }
+
+    const youtubeMusicApi = await loadYoutubeMusicApiModule();
+    const fallbackSearch = await youtubeMusicApi.searchYoutubeMusicReference(fallbackQuery);
+    const matchedTrack = pickYoutubeMusicFallbackTrack(
+      track,
+      track.isVideo === true ? fallbackSearch.videos : fallbackSearch.tracks,
+    );
+    const matchedSourceId = getYoutubeEmbedSourceId(matchedTrack);
+    if (!matchedSourceId) {
+      return track;
+    }
+
+    track.source = "youtube-music";
+    track.sourceId = matchedSourceId;
+    return track;
   }, []);
 
   const withPlaybackEngineTransitionLock = useCallback(async <T,>(task: () => Promise<T>) => {
@@ -2549,20 +2574,33 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     invalidatePendingCrossfadeHandoff();
     deactivateYoutubeEmbedPlayback();
     const shouldUseYoutubeEmbed = shouldUseYoutubeEmbedForTrack(track);
-    const youtubeEmbedSourceId = getYoutubeEmbedSourceId(track);
+    let playbackTrack = track;
+    let youtubeEmbedSourceId = getYoutubeEmbedSourceId(playbackTrack);
+    if (shouldUseYoutubeEmbed && !youtubeEmbedSourceId) {
+      playbackTrack = await resolveYoutubeEmbedTrack(track);
+      if (!isPlaybackAttemptCurrent(playbackAttempt)) {
+        return;
+      }
+      youtubeEmbedSourceId = getYoutubeEmbedSourceId(playbackTrack);
+    }
     if (!shouldUseYoutubeEmbed) {
       void warmPlaybackStack({ includeDash: track.isVideo === true });
     }
     resetAudioRecovery(track.id);
 
-    if (!isTrackPlayable(track)) {
-      await handleTrackPlaybackFailure(track, new Error("Track is unavailable for playback"), options);
+    if (!isTrackPlayable(playbackTrack)) {
+      await handleTrackPlaybackFailure(playbackTrack, new Error("Track is unavailable for playback"), options);
+      return;
+    }
+
+    if (shouldUseYoutubeEmbed && !youtubeEmbedSourceId) {
+      await handleTrackPlaybackFailure(playbackTrack, new Error("YouTube embed playback requires a valid source id"), options);
       return;
     }
 
     setState((prev) => ({
-      ...applyPlaybackSurfacePreference(prev, track),
-      currentTrack: track,
+      ...applyPlaybackSurfacePreference(prev, playbackTrack),
+      currentTrack: playbackTrack,
       resolvedAudioQuality: null,
       resolvedAvailableAudioQualityLabels: [],
       resolvedAudioQualityLabel: null,
@@ -2570,13 +2608,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       playbackMode: shouldUseYoutubeEmbed ? "youtube-embed" : "native",
       hasPlaybackStarted: true,
       currentTime: 0,
-      duration: track.duration,
+      duration: playbackTrack.duration,
       isLoading: true,
       isPlaying: false,
     }));
     setTimeline({
       currentTime: 0,
-      duration: track.duration,
+      duration: playbackTrack.duration,
       pendingSeekTime: null,
     });
 
@@ -2593,7 +2631,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             return false;
           }
 
-          const nextDuration = embedManager.getDuration() || track.duration;
+          const nextDuration = embedManager.getDuration() || playbackTrack.duration;
           setTimeline({
             currentTime: 0,
             duration: nextDuration,
@@ -2615,17 +2653,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (!started) {
           throw new Error("YouTube embed playback did not start");
         }
-        syncCurrentStatus(track);
+        syncCurrentStatus(playbackTrack);
         return;
       } catch (error) {
         if (!isPlaybackAttemptCurrent(playbackAttempt)) {
           return;
         }
 
-        await handleTrackPlaybackFailure(track, error, options);
+        await handleTrackPlaybackFailure(playbackTrack, error, options);
         return;
       } finally {
-        clearPlaybackStartup(playbackAttempt, track.id);
+        clearPlaybackStartup(playbackAttempt, playbackTrack.id);
       }
     }
 
@@ -2638,7 +2676,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         resolvedAudioQualityLabel,
         resolvedVideoQuality,
         capability,
-      } = await preparePlaybackTarget(track, stateRef.current.quality, forceRefresh);
+      } = await preparePlaybackTarget(playbackTrack, stateRef.current.quality, forceRefresh);
       if (!source) {
         return false;
       }
@@ -2649,7 +2687,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
 
         const attemptPlayback = async (playbackSource: AudioPlaybackSource) => {
-          await engine.load(playbackSource, track.replayGain || 0, track.peak || 1);
+          await engine.load(playbackSource, playbackTrack.replayGain || 0, playbackTrack.peak || 1);
           if (!isPlaybackAttemptCurrent(playbackAttempt)) {
             return false;
           }
@@ -2670,7 +2708,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             resolvedAvailableAudioQualityLabels,
             resolvedAudioQualityLabel,
             resolvedVideoQuality: getResolvedVideoQualityFromSource(playbackSource) || resolvedVideoQuality,
-            duration: engine.duration || track.duration || prev.duration,
+            duration: engine.duration || playbackTrack.duration || prev.duration,
             isLoading: false,
             isPlaying: !engine.paused,
           }));
@@ -2689,7 +2727,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           console.warn("Split YouTube playback failed, falling back to muxed stream:", error);
           const started = await attemptPlayback(fallbackSource);
           if (started) {
-            showInfoToast(`"${track.title}" fell back to a compatible YouTube video stream.`);
+            showInfoToast(`"${playbackTrack.title}" fell back to a compatible YouTube video stream.`);
           }
           return started;
         }
@@ -2704,7 +2742,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (!started) {
         throw new Error("No stream URL available for track");
       }
-      syncCurrentStatus(track);
+      syncCurrentStatus(playbackTrack);
       return;
     } catch (error) {
       if (!isPlaybackAttemptCurrent(playbackAttempt)) {
@@ -2712,8 +2750,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
 
       let finalError = error;
-      const tidalId = getResolvableTidalId(track);
-      const shouldRetryWithFreshSource = Boolean(tidalId) || track.source === "youtube-music";
+      const tidalId = getResolvableTidalId(playbackTrack);
+      const shouldRetryWithFreshSource = Boolean(tidalId) || playbackTrack.source === "youtube-music";
       if (shouldRetryWithFreshSource) {
         try {
           const refreshed = await playFromResolvedUrl(true);
@@ -2721,7 +2759,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             return;
           }
           if (refreshed) {
-            syncCurrentStatus(track);
+            syncCurrentStatus(playbackTrack);
             return;
           }
         } catch (refreshError) {
@@ -2729,11 +2767,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      await handleTrackPlaybackFailure(track, finalError, options);
+      await handleTrackPlaybackFailure(playbackTrack, finalError, options);
     } finally {
-      clearPlaybackStartup(playbackAttempt, track.id);
+      clearPlaybackStartup(playbackAttempt, playbackTrack.id);
     }
-  }, [applyPlaybackSurfacePreference, beginPlaybackAttempt, beginPlaybackStartup, clearPlaybackStartup, deactivateYoutubeEmbedPlayback, ensureEngine, handleTrackPlaybackFailure, invalidatePendingCrossfadeHandoff, isPlaybackAttemptCurrent, markExpectedPause, preparePlaybackTarget, resetAudioRecovery, shouldUseYoutubeEmbedForTrack, syncCurrentStatus, warmPlaybackStack, withPlaybackEngineTransitionLock]);
+  }, [applyPlaybackSurfacePreference, beginPlaybackAttempt, beginPlaybackStartup, clearPlaybackStartup, deactivateYoutubeEmbedPlayback, ensureEngine, handleTrackPlaybackFailure, invalidatePendingCrossfadeHandoff, isPlaybackAttemptCurrent, markExpectedPause, preparePlaybackTarget, resetAudioRecovery, resolveYoutubeEmbedTrack, shouldUseYoutubeEmbedForTrack, syncCurrentStatus, warmPlaybackStack, withPlaybackEngineTransitionLock]);
 
   loadAndPlayRef.current = loadAndPlay;
 
@@ -3594,7 +3632,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     engineRef.current.setVolume(state.volume);
   }, [engineReadyVersion, state.volume]);
 
-  useLayoutEffect(() => applyTrackAccent(state.currentTrack), [state.currentTrack]);
+  useLayoutEffect(() => applyTrackAccent(state.currentTrack), [accentSource, state.currentTrack]);
 
   useEffect(() => {
     if (!state.currentTrack) {
@@ -3608,12 +3646,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     updateMediaSessionPlaybackState(state.isPlaying, Boolean(state.currentTrack));
   }, [state.currentTrack, state.isPlaying]);
-
-  useEffect(() => {
-    return subscribeToDiscordPresenceBridge(() => {
-      setDiscordPresenceBridgeVersion((version) => version + 1);
-    });
-  }, []);
 
   useEffect(() => {
     return subscribeToDiscordWebhookSettings(() => {
@@ -3634,27 +3666,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     );
   }, [timeline.currentTime, timeline.duration, state.currentTrack, state.isPlaying, state.playbackSpeed]);
 
-  const discordPresenceTimeBucket = Math.floor(timeline.currentTime / 15);
-
-  useEffect(() => {
-    void syncDiscordPresence({
-      enabled: discordPresenceEnabled,
-      track: state.currentTrack,
-      isPlaying: state.isPlaying,
-      currentTime: stateRef.current.currentTime,
-      duration: state.duration || state.currentTrack?.duration || 0,
-    }).catch((error) => {
-      console.error("Failed to sync Discord presence", error);
-    });
-  }, [
-    discordPresenceBridgeVersion,
-    discordPresenceEnabled,
-    state.currentTrack,
-    state.currentTrack?.id,
-    state.isPlaying,
-    discordPresenceTimeBucket,
-    state.duration,
-  ]);
+  const playbackTimeBucket = Math.floor(timeline.currentTime / 15);
 
   useEffect(() => {
     void syncDiscordWebhookPresence({
@@ -3670,7 +3682,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     state.currentTrack,
     state.currentTrack?.id,
     state.isPlaying,
-    discordPresenceTimeBucket,
+    playbackTimeBucket,
     state.duration,
   ]);
 
@@ -3731,7 +3743,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     void (async () => {
       try {
         if (shouldUseYoutubeEmbedForTrack(restoredTrack)) {
-          const youtubeEmbedSourceId = getYoutubeEmbedSourceId(restoredTrack);
+          const restoredEmbedTrack = await resolveYoutubeEmbedTrack(restoredTrack);
+          const youtubeEmbedSourceId = getYoutubeEmbedSourceId(restoredEmbedTrack);
           if (!youtubeEmbedSourceId) {
             return;
           }
@@ -3742,13 +3755,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             startSeconds: stateRef.current.currentTime,
           });
 
-          const embedDuration = embedManager.getDuration() || restoredTrack.duration || stateRef.current.duration;
+          const embedDuration = embedManager.getDuration() || restoredEmbedTrack.duration || stateRef.current.duration;
           setTimeline((prev) => ({
             ...prev,
             duration: embedDuration,
           }));
           setState((prev) => ({
-            ...applyPlaybackSurfacePreference(prev, restoredTrack),
+            ...applyPlaybackSurfacePreference(prev, restoredEmbedTrack),
+            currentTrack: restoredEmbedTrack,
             playbackMode: "youtube-embed",
             duration: embedDuration,
             isLoading: false,
@@ -3788,7 +3802,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         void reportClientErrorLazy(error, "player_restore_failed");
       }
     })();
-  }, [applyPlaybackSurfacePreference, preparePlaybackTarget, shouldUseYoutubeEmbedForTrack]);
+  }, [applyPlaybackSurfacePreference, preparePlaybackTarget, resolveYoutubeEmbedTrack, shouldUseYoutubeEmbedForTrack]);
 
   const restoreRemoteSession = useCallback(async (snapshot: PlaybackSessionSnapshot) => {
     const playbackAttempt = beginPlaybackAttempt();

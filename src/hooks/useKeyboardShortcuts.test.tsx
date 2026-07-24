@@ -23,6 +23,7 @@ const playerMocks = vi.hoisted(() => ({
   currentTrack: { id: "track-1", title: "Track 1" },
   currentTime: 45,
   duration: 180,
+  isFullScreen: false,
   isPlaying: true,
   next: vi.fn(),
   openRightPanel: vi.fn(),
@@ -35,6 +36,7 @@ const playerMocks = vi.hoisted(() => ({
   setRightPanelOpen: vi.fn(),
   setVolume: vi.fn(),
   showRightPanel: false,
+  toggleFullScreen: vi.fn(),
   togglePlay: vi.fn(),
   toggleRepeat: vi.fn(),
   toggleRightPanel: vi.fn(),
@@ -163,6 +165,7 @@ describe("useKeyboardShortcuts", () => {
     playerMocks.currentTrack = { id: "track-1", title: "Track 1" };
     playerMocks.currentTime = 45;
     playerMocks.duration = 180;
+    playerMocks.isFullScreen = false;
     playerMocks.isPlaying = true;
     playerMocks.next.mockReset();
     playerMocks.openRightPanel.mockReset();
@@ -175,6 +178,7 @@ describe("useKeyboardShortcuts", () => {
     playerMocks.setRightPanelOpen.mockReset();
     playerMocks.setVolume.mockReset();
     playerMocks.showRightPanel = false;
+    playerMocks.toggleFullScreen.mockReset();
     playerMocks.togglePlay.mockReset();
     playerMocks.toggleRepeat.mockReset();
     playerMocks.toggleRightPanel.mockReset();
@@ -297,12 +301,12 @@ describe("useKeyboardShortcuts", () => {
     expect(playerMocks.seek).toHaveBeenNthCalledWith(4, 45 + 1 / 30);
     expect(playerMocks.openRightPanel).toHaveBeenCalledWith("lyrics");
     expect(playerMocks.toggleRightPanel).toHaveBeenCalledTimes(1);
+    expect(playerMocks.toggleFullScreen).toHaveBeenCalledTimes(1);
     expect(playerMocks.setPlaybackSpeed).toHaveBeenNthCalledWith(1, 1.25);
     expect(playerMocks.setPlaybackSpeed).toHaveBeenNthCalledWith(2, 0.8);
 
     await Promise.resolve();
 
-    expect(mediaElementMocks.mediaElement?.requestFullscreen).toHaveBeenCalledTimes(1);
     expect(mediaElementMocks.mediaElement?.requestPictureInPicture).toHaveBeenCalledTimes(1);
     expect(likedSongsMocks.toggleLike).not.toHaveBeenCalled();
     expect(playerMocks.addToQueue).not.toHaveBeenCalled();
@@ -329,11 +333,20 @@ describe("useKeyboardShortcuts", () => {
     fireEvent.keyDown(document.body, { key: "i" });
 
     expect(playerMocks.setRightPanelOpen).toHaveBeenCalledWith(false);
+    expect(playerMocks.toggleFullScreen).toHaveBeenCalledTimes(1);
 
     await Promise.resolve();
 
-    expect(document.exitFullscreen).toHaveBeenCalledTimes(1);
     expect(document.exitPictureInPicture).toHaveBeenCalledTimes(1);
+  });
+
+  it("toggles the custom fullscreen player with the f shortcut for regular tracks", () => {
+    renderHook(() => useKeyboardShortcuts());
+
+    fireEvent.keyDown(document.body, { key: "f" });
+    fireEvent.keyDown(document.body, { key: "F" });
+
+    expect(playerMocks.toggleFullScreen).toHaveBeenCalledTimes(2);
   });
 
   it("resumes a playing video when native fullscreen exits and the media was paused by the browser", async () => {
@@ -351,6 +364,7 @@ describe("useKeyboardShortcuts", () => {
     fireEvent(document, new Event("fullscreenchange"));
 
     setMediaPaused(true);
+    playerMocks.isPlaying = false;
     Object.defineProperty(document, "fullscreenElement", {
       configurable: true,
       value: null,
@@ -358,6 +372,72 @@ describe("useKeyboardShortcuts", () => {
     fireEvent(document, new Event("fullscreenchange"));
 
     await vi.runAllTimersAsync();
+
+    expect(playerMocks.togglePlay).toHaveBeenCalledTimes(1);
+  });
+
+  it("resumes a playing video when custom fullscreen exits and the media pauses shortly after teardown", async () => {
+    vi.useFakeTimers();
+    playerMocks.currentTrack = { id: "video-1", title: "Video 1", isVideo: true };
+    playerMocks.isFullScreen = true;
+    playerMocks.playbackMode = "native";
+    setMediaPaused(false);
+
+    const { rerender } = renderHook(() => useKeyboardShortcuts());
+
+    playerMocks.isFullScreen = false;
+    rerender();
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(playerMocks.togglePlay).not.toHaveBeenCalled();
+
+    setMediaPaused(true);
+    playerMocks.isPlaying = false;
+    await vi.advanceTimersByTimeAsync(160);
+
+    expect(playerMocks.togglePlay).toHaveBeenCalledTimes(1);
+  });
+
+  it("resumes a playing video when custom fullscreen opens and the media pauses during surface handoff", async () => {
+    vi.useFakeTimers();
+    playerMocks.currentTrack = { id: "video-1", title: "Video 1", isVideo: true };
+    playerMocks.isFullScreen = false;
+    playerMocks.playbackMode = "native";
+    setMediaPaused(false);
+
+    const { rerender } = renderHook(() => useKeyboardShortcuts());
+
+    playerMocks.isFullScreen = true;
+    rerender();
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(playerMocks.togglePlay).not.toHaveBeenCalled();
+
+    setMediaPaused(true);
+    playerMocks.isPlaying = false;
+    await vi.advanceTimersByTimeAsync(160);
+
+    expect(playerMocks.togglePlay).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores interrupted embedded audio after a custom fullscreen transition", async () => {
+    vi.useFakeTimers();
+    playerMocks.currentTrack = { id: "yt-audio-1", title: "Track 1", isVideo: false };
+    playerMocks.isFullScreen = false;
+    playerMocks.playbackMode = "youtube-embed";
+    youtubeEmbedManagerMocks.isPaused.mockReturnValue(false);
+
+    const { rerender } = renderHook(() => useKeyboardShortcuts());
+
+    playerMocks.isFullScreen = true;
+    rerender();
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(playerMocks.togglePlay).not.toHaveBeenCalled();
+
+    youtubeEmbedManagerMocks.isPaused.mockReturnValue(true);
+    playerMocks.isPlaying = false;
+    await vi.advanceTimersByTimeAsync(160);
 
     expect(playerMocks.togglePlay).toHaveBeenCalledTimes(1);
   });
@@ -386,6 +466,27 @@ describe("useKeyboardShortcuts", () => {
     });
     fireEvent(document, new Event("fullscreenchange"));
 
+    await vi.runAllTimersAsync();
+
+    expect(playerMocks.togglePlay).not.toHaveBeenCalled();
+  });
+
+  it("does not resume custom fullscreen playback after exit when the user has already paused", async () => {
+    vi.useFakeTimers();
+    playerMocks.currentTrack = { id: "video-1", title: "Video 1", isVideo: true };
+    playerMocks.isFullScreen = true;
+    playerMocks.playbackMode = "native";
+    setMediaPaused(false);
+
+    const { rerender } = renderHook(() => useKeyboardShortcuts());
+
+    playerMocks.isPlaying = false;
+    rerender();
+
+    playerMocks.isFullScreen = false;
+    rerender();
+
+    setMediaPaused(true);
     await vi.runAllTimersAsync();
 
     expect(playerMocks.togglePlay).not.toHaveBeenCalled();

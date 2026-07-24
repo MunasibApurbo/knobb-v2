@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Track } from "@/types/music";
 import {
-  TRACK_EMBED_SIZES,
-  buildTrackEmbedCode,
   buildTrackEmbedPath,
   buildTrackEmbedUrl,
   canEmbedTrack,
@@ -44,14 +42,5 @@ describe("trackSharing", () => {
     expect(buildTrackEmbedUrl(makeTrack(), { theme: "graphite", size: "compact" })).toBe(
       "https://knobb.netlify.app/embed/track/tidal-123?title=Track&artist=Artist&album=Album&cover=%2Fcover.jpg&theme=graphite&size=compact",
     );
-  });
-
-  it("builds iframe code using the selected embed size", () => {
-    expect(
-      buildTrackEmbedCode("https://knobb.netlify.app/embed/track/tidal-123?title=Track&artist=Artist&album=Album&cover=%2Fcover.jpg&theme=graphite&size=compact", {
-        title: "Track - Artist • Knobb",
-        height: TRACK_EMBED_SIZES.compact.height,
-      }),
-    ).toContain(`height="${TRACK_EMBED_SIZES.compact.height}"`);
   });
 });

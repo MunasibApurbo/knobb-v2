@@ -26,19 +26,19 @@ export function startContactAnimations(
     outEasing: "cubic-bezier(.87, 0, .13, 1)",
   };
 
-  const images = [
-    "/images/knobb/sub_urban.png",
-    "/images/knobb/imagine_dragons.png",
-    "/images/knobb/bebe_rexha.png",
-    "/images/knobb/ai_curation.png",
-    "/images/knobb/hifi_audio.png",
-    "/images/knobb/dynamic_ui.png",
-    "/images/knobb/global_sync.png",
-    "/images/knobb/hero_abstract.png",
+  const trailLabels = [
+    "SYNC",
+    "CURATE",
+    "LOSSLESS",
+    "FAVORITES",
+    "DISCOVER",
+    "QUEUE",
+    "LIBRARY",
+    "KNOBB",
   ];
 
   interface TrailItem {
-    element: HTMLImageElement;
+    element: HTMLDivElement;
     rotation: number;
     removeTime: number;
   }
@@ -77,28 +77,26 @@ export function startContactAnimations(
   };
 
   const createImage = () => {
-    const img = document.createElement("img");
-    img.classList.add("trail-img");
-    img.loading = "lazy";
-    img.decoding = "async";
-    const randomIndex = Math.floor(Math.random() * images.length);
+    const chip = document.createElement("div");
+    chip.classList.add("trail-img");
+    const randomIndex = Math.floor(Math.random() * trailLabels.length);
     const rotation = (Math.random() - 0.5) * 40;
-    img.src = images[randomIndex];
+    chip.textContent = trailLabels[randomIndex];
     const rect = container.getBoundingClientRect();
     const relativeX = mouseX - rect.left;
     const relativeY = mouseY - rect.top;
-    img.style.left = `${relativeX}px`;
-    img.style.top = `${relativeY}px`;
-    img.style.transform = `translate(-50%, -50%) rotate(${rotation}deg) scale(0)`;
-    img.style.transition = `transform ${config.inDuration}ms ${config.inEasing}`;
-    container.appendChild(img);
+    chip.style.left = `${relativeX}px`;
+    chip.style.top = `${relativeY}px`;
+    chip.style.transform = `translate(-50%, -50%) rotate(${rotation}deg) scale(0)`;
+    chip.style.transition = `transform ${config.inDuration}ms ${config.inEasing}`;
+    container.appendChild(chip);
 
     setTimeout(() => {
-      img.style.transform = `translate(-50%, -50%) rotate(${rotation}deg) scale(1)`;
+      chip.style.transform = `translate(-50%, -50%) rotate(${rotation}deg) scale(1)`;
     }, 10);
 
     trail.push({
-      element: img,
+      element: chip,
       rotation,
       removeTime: Date.now() + config.imageLifespan,
     });

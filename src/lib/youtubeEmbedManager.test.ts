@@ -47,28 +47,26 @@ describe("youtubeEmbedManager", () => {
     vi.useRealTimers();
   });
 
-  it("recreates the active player after moving from the hidden host into a visible host", async () => {
+  it("keeps the active player intact when moving from the hidden host into a visible host", async () => {
     vi.useFakeTimers();
     vi.resetModules();
 
     const { getYoutubeEmbedManager } = await import("@/lib/youtubeEmbedManager");
     const manager = getYoutubeEmbedManager() as unknown as {
-      currentVideoId: string | null;
       globalHost: HTMLDivElement | null;
-      load: ReturnType<typeof vi.fn>;
       mountNode: HTMLDivElement | null;
       player: {
-        destroy: ReturnType<typeof vi.fn>;
-        getCurrentTime: ReturnType<typeof vi.fn>;
         getPlayerState: ReturnType<typeof vi.fn>;
+        playVideo: ReturnType<typeof vi.fn>;
       } | null;
-      playerPromise: Promise<unknown> | null;
-      progressIntervalId: number | null;
-      stopProgressUpdates: ReturnType<typeof vi.fn>;
+      queueIframeLayoutSync: ReturnType<typeof vi.fn>;
+      syncIframeLayout: ReturnType<typeof vi.fn>;
       attachHost: (host: HTMLElement) => void;
     };
 
     const visibleHost = document.createElement("div");
+    visibleHost.style.width = "640px";
+    visibleHost.style.height = "360px";
     document.body.appendChild(visibleHost);
 
     const mountNode = manager.mountNode ?? document.createElement("div");
@@ -77,27 +75,54 @@ describe("youtubeEmbedManager", () => {
     manager.globalHost = globalHost;
     globalHost.appendChild(mountNode);
 
-    const destroy = vi.fn();
-    manager.currentVideoId = "video-123";
+    const playVideo = vi.fn();
     manager.player = {
-      destroy,
-      getCurrentTime: vi.fn(() => 42),
       getPlayerState: vi.fn(() => 1),
+      playVideo,
     };
-    manager.playerPromise = Promise.resolve(manager.player);
-    manager.stopProgressUpdates = vi.fn();
-    manager.load = vi.fn(async () => undefined);
+    manager.syncIframeLayout = vi.fn();
+    manager.queueIframeLayoutSync = vi.fn();
 
     manager.attachHost(visibleHost);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(destroy).toHaveBeenCalledTimes(1);
-    expect(manager.load).toHaveBeenCalledWith("video-123", {
-      autoplay: true,
-      startSeconds: 42,
-    });
+    expect(visibleHost.contains(mountNode)).toBe(true);
+    expect(playVideo).not.toHaveBeenCalled();
+    expect(manager.syncIframeLayout).toHaveBeenCalledTimes(1);
+    expect(manager.queueIframeLayoutSync).toHaveBeenCalledTimes(1);
 
     vi.useRealTimers();
+  });
+
+  it("treats the hidden host as ready when it already has a measurable frame", async () => {
+    vi.resetModules();
+
+    const { getYoutubeEmbedManager } = await import("@/lib/youtubeEmbedManager");
+    const manager = getYoutubeEmbedManager() as unknown as {
+      globalHost: HTMLDivElement | null;
+      mountNode: HTMLDivElement | null;
+      waitForVisibleHost: (timeoutMs?: number) => Promise<void>;
+    };
+
+    const mountNode = manager.mountNode ?? document.createElement("div");
+    const globalHost = manager.globalHost ?? document.createElement("div");
+    manager.mountNode = mountNode;
+    manager.globalHost = globalHost;
+    globalHost.appendChild(mountNode);
+
+    vi.spyOn(globalHost, "getBoundingClientRect").mockReturnValue({
+      bottom: 240,
+      height: 240,
+      left: 0,
+      right: 320,
+      top: 0,
+      width: 320,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    await expect(manager.waitForVisibleHost(0)).resolves.toBeUndefined();
   });
 
   it("resets safely when the current player does not expose stopVideo yet", async () => {

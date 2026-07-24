@@ -17,19 +17,6 @@ function appendTrackEmbedMetadata(params: URLSearchParams, track: TrackShareable
   if (track.coverUrl) params.set("cover", track.coverUrl);
 }
 
-export const TRACK_EMBED_SIZES: Record<TrackEmbedSize, { label: string; height: number; previewClassName: string }> = {
-  compact: {
-    label: "Compact",
-    height: 232,
-    previewClassName: "h-[232px]",
-  },
-  normal: {
-    label: "Normal",
-    height: 352,
-    previewClassName: "h-[352px]",
-  },
-};
-
 export function canEmbedTrack(track: TrackShareable) {
   const trackId = getTrackShareIdentifier(track);
   if (!trackId) {
@@ -84,17 +71,4 @@ export function buildTrackEmbedUrl(
 ) {
   const path = buildTrackEmbedPath(track, options);
   return path ? toAbsoluteUrl(path) : null;
-}
-
-export function buildTrackEmbedCode(
-  embedUrl: string,
-  options?: {
-    title?: string;
-    height?: number;
-  },
-) {
-  const title = options?.title?.trim() || "Knobb track";
-  const height = options?.height ?? TRACK_EMBED_SIZES.normal.height;
-
-  return `<iframe style="border-radius:12px" src="${embedUrl}" title="${title}" width="100%" height="${height}" frameBorder="0" allowfullscreen="" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>`;
 }

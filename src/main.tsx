@@ -8,8 +8,7 @@ import {
 } from "@/lib/dynamicImportRecovery";
 import { installNativeContextMenuBlocker } from "@/lib/nativeContextMenu";
 import { scheduleBackgroundTask } from "@/lib/performanceProfile";
-import { preloadInitialRouteModule } from "@/lib/routePreload";
-import { CONTACT_PATH, PUBLIC_HOME_PATH } from "@/lib/routes";
+import { preloadRouteModule } from "@/lib/routePreload";
 import "./index.css";
 
 let appModulePromise: Promise<typeof import("./App")> | null = null;
@@ -113,19 +112,11 @@ window.addEventListener("unhandledrejection", (event) => {
 
 prepareRuntimeShell()
   .then(async () => {
-    void preloadInitialRouteModule(window.location.pathname).catch(() => undefined);
+    void preloadRouteModule(window.location.pathname).catch(() => undefined);
     await preloadAppModule();
 
     clearDynamicImportRecovery();
     await renderApp();
-
-    if (window.location.pathname !== PUBLIC_HOME_PATH && window.location.pathname !== CONTACT_PATH) {
-      void import("@/lib/localDiscordPresenceBridge")
-        .then((bridgeModule) => {
-          bridgeModule.installLocalDiscordPresenceBridge();
-        })
-        .catch(() => undefined);
-    }
 
     scheduleBackgroundTask(() => {
       if ("serviceWorker" in navigator && import.meta.env.PROD) {

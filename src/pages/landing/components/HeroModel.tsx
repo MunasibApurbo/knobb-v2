@@ -61,7 +61,7 @@ export function HeroModel() {
       <Canvas
         frameloop={isVisible ? "always" : "never"}
         dpr={[1.25, 2]}
-        performance={{ min: 0.75 }}
+        performance={{ min: 0.7 }}
         gl={{
           antialias: true,
           powerPreference: "high-performance",
@@ -75,14 +75,14 @@ export function HeroModel() {
           <Model url="/models/hero_model/scene.gltf" isVisible={isVisible} />
         </Suspense>
 
-        <ambientLight intensity={0.6} />
-        <hemisphereLight intensity={0.9} groundColor="#060606" color="#f4f7ff" />
-        <directionalLight position={[4, 7, 5]} intensity={1.9} color="#ffffff" />
-        <directionalLight position={[-4, 3, 6]} intensity={0.8} color="#9ec5ff" />
+        <ambientLight intensity={0.58} />
+        <hemisphereLight intensity={0.85} groundColor="#080808" />
+        <directionalLight position={[4, 7, 5]} intensity={1.8} />
         <pointLight position={[-5, -2, 4]} intensity={0.9} color="#74c0ff" />
       </Canvas>
     </div>
   );
 }
 
+// Preload the model
 useLoader.preload(GLTFLoader, "/models/hero_model/scene.gltf");

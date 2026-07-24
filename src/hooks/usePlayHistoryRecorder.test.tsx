@@ -123,4 +123,39 @@ describe("usePlayHistoryRecorder", () => {
 
     unmount();
   });
+
+  it("still submits ListenBrainz scrobbles for guests without recording Knobb play history", () => {
+    mocks.auth.user = null;
+
+    const { rerender, unmount } = renderHook(() => usePlayHistoryRecorder());
+
+    act(() => {
+      mocks.player.currentTrack = mocks.track;
+      mocks.player.isPlaying = true;
+      mocks.timeline.currentTime = 0;
+      mocks.timeline.duration = mocks.track.duration;
+      rerender();
+    });
+
+    expect(mocks.submitListenBrainzNowPlaying).toHaveBeenCalledWith(mocks.track);
+
+    act(() => {
+      vi.advanceTimersByTime(31_000);
+      mocks.timeline.currentTime = 31;
+      rerender();
+    });
+
+    act(() => {
+      mocks.player.currentTrack = null;
+      mocks.player.isPlaying = false;
+      mocks.timeline.currentTime = 0;
+      mocks.timeline.duration = 0;
+      rerender();
+    });
+
+    expect(mocks.recordPlay).not.toHaveBeenCalled();
+    expect(mocks.submitListenBrainzScrobble).toHaveBeenCalledWith(mocks.track, 31, 50);
+
+    unmount();
+  });
 });

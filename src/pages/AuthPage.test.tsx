@@ -35,7 +35,17 @@ vi.mock("@/hooks/useMotionPreferences", () => ({
 
 vi.mock("framer-motion", () => ({
   motion: {
-    div: ({ children, ...props }: ComponentPropsWithoutRef<"div">) => <div {...props}>{children}</div>,
+    div: ({
+      children,
+      whileHover: _whileHover,
+      whileTap: _whileTap,
+      transition: _transition,
+      ...props
+    }: ComponentPropsWithoutRef<"div"> & {
+      whileHover?: unknown;
+      whileTap?: unknown;
+      transition?: unknown;
+    }) => <div {...props}>{children}</div>,
   },
 }));
 
@@ -57,7 +67,7 @@ describe("AuthPage", () => {
 
   function renderPage(initialEntry = "/auth?next=%2Fsettings") {
     return render(
-      <MemoryRouter initialEntries={[initialEntry]}>
+      <MemoryRouter initialEntries={[initialEntry]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route path="/auth" element={<AuthPage />} />
           <Route path="/settings" element={<div>Settings</div>} />

@@ -3,18 +3,32 @@ import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
 import { safeSupabaseStorage } from "@/lib/safeStorage";
 
-function requireSupabaseEnv(name: "VITE_SUPABASE_URL" | "VITE_SUPABASE_PUBLISHABLE_KEY", value: string | undefined) {
-  if (value) return value;
+type SupabaseEnvName =
+  | "VITE_SUPABASE_URL"
+  | "VITE_SUPABASE_PUBLISHABLE_KEY"
+  | "VITE_SUPABASE_ANON_KEY";
+
+function normalizeEnvValue(value: string | undefined) {
+  const normalized = value?.trim();
+  return normalized ? normalized : undefined;
+}
+
+function requireSupabaseEnv(name: SupabaseEnvName, value: string | undefined, legacyName?: SupabaseEnvName) {
+  const normalizedValue = normalizeEnvValue(value);
+  if (normalizedValue) return normalizedValue;
 
   throw new Error(
-    `Missing ${name}. Set ${name} in your deploy environment and rebuild the app.`,
+    legacyName
+      ? `Missing ${name}. Set ${name} (or legacy ${legacyName}) in your deploy environment and rebuild the app.`
+      : `Missing ${name}. Set ${name} in your deploy environment and rebuild the app.`,
   );
 }
 
 const SUPABASE_URL = requireSupabaseEnv("VITE_SUPABASE_URL", import.meta.env.VITE_SUPABASE_URL);
 const SUPABASE_PUBLISHABLE_KEY = requireSupabaseEnv(
   "VITE_SUPABASE_PUBLISHABLE_KEY",
-  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY,
+  "VITE_SUPABASE_ANON_KEY",
 );
 
 // Import the supabase client like this:
@@ -25,5 +39,7 @@ export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABL
     storage: safeSupabaseStorage,
     persistSession: true,
     autoRefreshToken: true,
+    flowType: "pkce",
+    detectSessionInUrl: false,
   }
 });

@@ -2,9 +2,9 @@ import { createContext, useContext, useEffect, useState, useCallback } from "rea
 import type { User, Session } from "@supabase/supabase-js";
 import { pushAppDiagnostic } from "@/lib/appDiagnostics";
 import { hasCurrentPasswordRecoveryCallback } from "@/lib/authRecovery";
-import { navigateToAuthUrl } from "@/lib/authNavigation";
 import { hasAdminRole } from "@/lib/authRoles";
 import { getSupabaseClient, reportClientErrorLazy } from "@/lib/runtimeModules";
+import { safeStorageGetItem } from "@/lib/safeStorage";
 
 interface AuthContextType {
   user: User | null;
@@ -79,31 +79,6 @@ function buildAuthRedirectUrl(returnTo?: string) {
   return redirectUrl.toString();
 }
 
-function isDesktopAuthBridgeAvailable() {
-  return typeof window !== "undefined" && Boolean(window.knobbDesktop?.isDesktopApp);
-}
-
-async function beginDesktopAuthNavigation() {
-  if (!isDesktopAuthBridgeAvailable()) {
-    return;
-  }
-
-  await window.knobbDesktop?.beginAuthSession?.();
-}
-
-async function shouldUseDesktopSystemBrowserOAuth() {
-  if (!isDesktopAuthBridgeAvailable()) {
-    return false;
-  }
-
-  try {
-    const launchTarget = await window.knobbDesktop?.getLaunchTarget?.();
-    return launchTarget?.mode === "bundled-build" && Boolean(launchTarget.url);
-  } catch {
-    return false;
-  }
-}
-
 function getAuthCallbackCode(search: string) {
   return new URLSearchParams(search).get("code")?.trim() || null;
 }
@@ -126,6 +101,137 @@ function cleanupAuthCallbackUrl() {
   window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
 }
 
+function getSupabaseProjectRef() {
+  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
+  if (!supabaseUrl) return null;
+
+  try {
+    const hostname = new URL(supabaseUrl).hostname;
+    if (!hostname.endsWith(".supabase.co")) return null;
+
+    const projectRef = hostname.slice(0, hostname.indexOf(".supabase.co")).trim();
+    return projectRef || null;
+  } catch {
+    return null;
+  }
+}
+
+function getStoredSupabaseAuthKeys() {
+  const projectRef = getSupabaseProjectRef();
+  const keys = new Set<string>();
+
+  if (projectRef) {
+    keys.add(`sb-${projectRef}-auth-token`);
+  }
+
+  if (typeof window === "undefined") {
+    return [...keys];
+  }
+
+  try {
+    const storage = window.localStorage;
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (!key) continue;
+      if (!key.startsWith("sb-") || !key.endsWith("-auth-token")) continue;
+      if (projectRef && !key.includes(projectRef)) continue;
+      keys.add(key);
+    }
+  } catch {
+    // Ignore storage enumeration failures.
+  }
+
+  return [...keys];
+}
+
+function isStoredSessionCandidate(value: unknown): value is Session {
+  if (!value || typeof value !== "object") return false;
+
+  const candidate = value as Partial<Session> & { user?: Partial<User> | null };
+  return (
+    typeof candidate.access_token === "string" &&
+    typeof candidate.refresh_token === "string" &&
+    Boolean(candidate.user) &&
+    typeof candidate.user?.id === "string"
+  );
+}
+
+function extractStoredSession(value: unknown): Session | null {
+  if (isStoredSessionCandidate(value)) {
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const session = extractStoredSession(entry);
+      if (session) return session;
+    }
+    return null;
+  }
+
+  if (value && typeof value === "object") {
+    const candidateMap = value as Record<string, unknown>;
+    for (const key of ["currentSession", "session", "data"]) {
+      if (!(key in candidateMap)) continue;
+      const session = extractStoredSession(candidateMap[key]);
+      if (session) return session;
+    }
+  }
+
+  return null;
+}
+
+function readStoredSupabaseSession() {
+  for (const key of getStoredSupabaseAuthKeys()) {
+    const raw = safeStorageGetItem(key);
+    if (!raw) continue;
+
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      const session = extractStoredSession(parsed);
+      if (session) return session;
+    } catch {
+      // Ignore malformed persisted auth state and continue scanning.
+    }
+  }
+
+  return null;
+}
+
+function clearLocalSupabaseSession() {
+  if (typeof window === "undefined") return;
+
+  const projectRef = getSupabaseProjectRef();
+  const storage = window.localStorage;
+  const keysToRemove = new Set<string>();
+
+  if (projectRef) {
+    keysToRemove.add(`sb-${projectRef}-auth-token`);
+    keysToRemove.add(`sb-${projectRef}-code-verifier`);
+  }
+
+  for (let index = 0; index < storage.length; index += 1) {
+    const key = storage.key(index);
+    if (!key) continue;
+
+    const matchesSupabaseAuthKey =
+      key.startsWith("sb-") &&
+      (key.endsWith("-auth-token") || key.endsWith("-code-verifier"));
+
+    if (!matchesSupabaseAuthKey) continue;
+    if (projectRef && !key.includes(projectRef)) continue;
+    keysToRemove.add(key);
+  }
+
+  for (const key of keysToRemove) {
+    try {
+      storage.removeItem(key);
+    } catch {
+      // Ignore storage cleanup failures and still clear React auth state.
+    }
+  }
+}
+
 function withAuthTimeout<T>(request: Promise<T>, label: string) {
   let timeoutId: ReturnType<typeof globalThis.setTimeout> | null = null;
 
@@ -144,9 +250,10 @@ function withAuthTimeout<T>(request: Promise<T>, label: string) {
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const recoveryCallbackPresent = hasCurrentPasswordRecoveryCallback();
-  const [user, setUser] = useState<User | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialStoredSession = readStoredSupabaseSession();
+  const [session, setSession] = useState<Session | null>(initialStoredSession);
+  const [user, setUser] = useState<User | null>(initialStoredSession?.user ?? null);
+  const [loading, setLoading] = useState(() => !initialStoredSession);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [isPasswordRecoveryPending, setIsPasswordRecoveryPending] = useState(
     recoveryCallbackPresent,
@@ -168,6 +275,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     void reportClientErrorLazy(error, eventName);
     return message;
+  }, []);
+
+  const clearAuthState = useCallback(() => {
+    clearLocalSupabaseSession();
+    setSession(null);
+    setUser(null);
+    setIsPasswordRecovery(false);
+    setIsPasswordRecoveryPending(false);
   }, []);
 
   useEffect(() => {
@@ -298,28 +413,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signInWithGoogle = useCallback(async (returnTo = "/profile") => {
     try {
       const supabase = await getSupabaseClient();
-      const isDesktopApp = isDesktopAuthBridgeAvailable();
-      const useSystemBrowser = await shouldUseDesktopSystemBrowserOAuth();
-      const { data, error } = await withAuthTimeout(supabase.auth.signInWithOAuth({
+      const { error } = await withAuthTimeout(supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
           redirectTo: buildAuthRedirectUrl(returnTo),
-          skipBrowserRedirect: isDesktopApp,
         },
       }), "Google sign-in");
 
       if (error) return { error: surfaceAuthFailure("Google sign-in failed", error, "auth_google_sign_in_failed") };
-      if (isDesktopApp && data?.url) {
-        await beginDesktopAuthNavigation();
-        if (useSystemBrowser) {
-          const opened = await window.knobbDesktop?.openExternal?.(data.url);
-          if (!opened) {
-            return { error: "Knobb couldn't open your default browser for Google sign-in." };
-          }
-        } else {
-          navigateToAuthUrl(data.url);
-        }
-      }
       return { error: null };
     } catch (error) {
       return { error: surfaceAuthFailure("Google sign-in failed", error, "auth_google_sign_in_failed") };
@@ -329,28 +430,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signInWithDiscord = useCallback(async (returnTo = "/profile") => {
     try {
       const supabase = await getSupabaseClient();
-      const isDesktopApp = isDesktopAuthBridgeAvailable();
-      const useSystemBrowser = await shouldUseDesktopSystemBrowserOAuth();
-      const { data, error } = await withAuthTimeout(supabase.auth.signInWithOAuth({
+      const { error } = await withAuthTimeout(supabase.auth.signInWithOAuth({
         provider: "discord",
         options: {
           redirectTo: buildAuthRedirectUrl(returnTo),
-          skipBrowserRedirect: isDesktopApp,
         },
       }), "Discord sign-in");
 
       if (error) return { error: surfaceAuthFailure("Discord sign-in failed", error, "auth_discord_sign_in_failed") };
-      if (isDesktopApp && data?.url) {
-        await beginDesktopAuthNavigation();
-        if (useSystemBrowser) {
-          const opened = await window.knobbDesktop?.openExternal?.(data.url);
-          if (!opened) {
-            return { error: "Knobb couldn't open your default browser for Discord sign-in." };
-          }
-        } else {
-          navigateToAuthUrl(data.url);
-        }
-      }
       return { error: null };
     } catch (error) {
       return { error: surfaceAuthFailure("Discord sign-in failed", error, "auth_discord_sign_in_failed") };
@@ -429,12 +516,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         "sign out",
       );
       if (error) {
-        surfaceAuthFailure("Sign out failed", error, "auth_sign_out_failed");
+        const message = surfaceAuthFailure("Sign out failed", error, "auth_sign_out_failed");
+        clearAuthState();
+        pushAppDiagnostic({
+          level: "warn",
+          title: "Signed out locally",
+          message: `Knobb cleared this device session locally after sign-out failed: ${message}`,
+          source: "auth",
+          dedupeKey: "auth_sign_out_local_fallback",
+        });
+        return;
       }
     } catch (error) {
-      surfaceAuthFailure("Sign out failed", error, "auth_sign_out_failed");
+      const message = surfaceAuthFailure("Sign out failed", error, "auth_sign_out_failed");
+      clearAuthState();
+      pushAppDiagnostic({
+        level: "warn",
+        title: "Signed out locally",
+        message: `Knobb cleared this device session locally after sign-out failed: ${message}`,
+        source: "auth",
+        dedupeKey: "auth_sign_out_local_fallback",
+      });
     }
-  }, [surfaceAuthFailure]);
+  }, [clearAuthState, surfaceAuthFailure]);
 
   const signOutOtherSessions = useCallback(async () => {
     try {

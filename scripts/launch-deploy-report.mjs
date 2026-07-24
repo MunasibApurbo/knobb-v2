@@ -108,5 +108,4 @@ console.log("3) GitHub secrets for NETLIFY_AUTH_TOKEN, NETLIFY_SITE_ID, SUPABASE
 console.log("4) Applied Supabase migrations in the target project");
 console.log("5) Deployed Netlify functions and any required Supabase edge functions");
 console.log("6) Supabase Auth redirect URLs and Google OAuth settings");
-console.log("7) Apple and optional Windows signing secrets if desktop release publishing should be fully automated");
-console.log("8) Live smoke test on the deployed site and latest desktop release");
+console.log("7) Live smoke test on the deployed site");

@@ -142,7 +142,11 @@ export default function SharedPlaylistPage() {
     toast.info(`Downloading ${playlist.name}...`);
 
     const quality = downloadFormat === "flac" ? "LOSSLESS" : "HIGH";
-    const result = await downloadTracks(tracks, quality);
+    const result = await downloadTracks(tracks, quality, {
+      title: playlist.name,
+      coverUrl: playlist.cover_url || tracks[0]?.coverUrl || null,
+      collectionType: "playlist",
+    });
 
     setIsDownloading(false);
 

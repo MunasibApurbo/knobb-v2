@@ -56,7 +56,7 @@ export function UtilityPageLayout({
         <div className="flex flex-col gap-4 md:gap-5">
           {headerVisual ? <div className="flex items-center">{headerVisual}</div> : null}
 
-          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div className="flex flex-col gap-4 2xl:flex-row 2xl:items-end 2xl:justify-between">
             <div className="min-w-0 space-y-2 md:space-y-3">
               {eyebrow ? (
                 <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground/70">
@@ -65,7 +65,7 @@ export function UtilityPageLayout({
               ) : null}
               <h1
                 className={cn(
-                  "text-3xl font-black tracking-tight text-foreground sm:text-4xl md:text-5xl",
+                  "text-[clamp(2.1rem,5vw,3rem)] font-black tracking-tight text-foreground sm:text-[clamp(2.3rem,4.2vw,3.3rem)] 2xl:text-5xl",
                   titleClassName,
                 )}
               >

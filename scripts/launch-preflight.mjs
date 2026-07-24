@@ -72,10 +72,15 @@ printResult("Netlify config", checkFile("netlify.toml") && checkFile("public/_re
 const supabaseUrlEnv = checkEnvVar("VITE_SUPABASE_URL");
 printResult("VITE_SUPABASE_URL env", supabaseUrlEnv.ok, supabaseUrlEnv.source);
 const supabasePublishableKeyEnv = checkEnvVar("VITE_SUPABASE_PUBLISHABLE_KEY");
+const supabaseLegacyAnonKeyEnv = checkEnvVar("VITE_SUPABASE_ANON_KEY");
 printResult(
-  "VITE_SUPABASE_PUBLISHABLE_KEY env",
-  supabasePublishableKeyEnv.ok,
-  supabasePublishableKeyEnv.source,
+  "Supabase client key env",
+  supabasePublishableKeyEnv.ok || supabaseLegacyAnonKeyEnv.ok,
+  supabasePublishableKeyEnv.ok
+    ? `${supabasePublishableKeyEnv.source} (VITE_SUPABASE_PUBLISHABLE_KEY)`
+    : supabaseLegacyAnonKeyEnv.ok
+      ? `${supabaseLegacyAnonKeyEnv.source} (legacy VITE_SUPABASE_ANON_KEY)`
+      : "VITE_SUPABASE_PUBLISHABLE_KEY or VITE_SUPABASE_ANON_KEY",
 );
 printResult("Launch readiness doc", checkFile("docs/launch-readiness.md"));
 printResult("Reference integration doc", checkFile("docs/tidal-v2-integration.md"));

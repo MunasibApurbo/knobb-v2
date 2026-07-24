@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { NavigationIntentPreloader } from "@/components/NavigationIntentPreloader";
 
 const navigationIntentMocks = vi.hoisted(() => ({
@@ -18,6 +19,7 @@ vi.mock("@/lib/routePreload", () => ({
 
 describe("NavigationIntentPreloader", () => {
   beforeEach(() => {
+    window.history.replaceState({}, "", "/browse");
     navigationIntentMocks.preloadHrefRoute.mockReset();
     navigationIntentMocks.readStartupPerformanceBudget.mockReset();
     navigationIntentMocks.readStartupPerformanceBudget.mockReturnValue({
@@ -27,10 +29,10 @@ describe("NavigationIntentPreloader", () => {
 
   it("preloads same-origin link targets on hover, focus and pointer down", () => {
     render(
-      <>
+      <MemoryRouter initialEntries={["/browse"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <NavigationIntentPreloader />
         <a href="/browse">Browse</a>
-      </>,
+      </MemoryRouter>,
     );
 
     const link = screen.getByRole("link", { name: "Browse" });
@@ -44,10 +46,10 @@ describe("NavigationIntentPreloader", () => {
 
   it("avoids repeated hover preloads for the same anchor", () => {
     render(
-      <>
+      <MemoryRouter initialEntries={["/browse"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <NavigationIntentPreloader />
         <a href="/browse">Browse</a>
-      </>,
+      </MemoryRouter>,
     );
 
     const link = screen.getByRole("link", { name: "Browse" });
@@ -64,10 +66,28 @@ describe("NavigationIntentPreloader", () => {
     });
 
     render(
-      <>
+      <MemoryRouter initialEntries={["/browse"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <NavigationIntentPreloader />
         <a href="/browse">Browse</a>
-      </>,
+      </MemoryRouter>,
+    );
+
+    const link = screen.getByRole("link", { name: "Browse" });
+    fireEvent.mouseOver(link);
+    fireEvent.pointerDown(link);
+
+    expect(navigationIntentMocks.preloadHrefRoute).toHaveBeenCalledTimes(1);
+    expect(navigationIntentMocks.preloadHrefRoute).toHaveBeenCalledWith("/browse");
+  });
+
+  it("keeps landing-page link preloads direct-intent only", () => {
+    window.history.replaceState({}, "", "/");
+
+    render(
+      <MemoryRouter initialEntries={["/"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <NavigationIntentPreloader />
+        <a href="/browse">Browse</a>
+      </MemoryRouter>,
     );
 
     const link = screen.getByRole("link", { name: "Browse" });
@@ -80,7 +100,7 @@ describe("NavigationIntentPreloader", () => {
 
   it("ignores downloads and new-tab links", () => {
     render(
-      <>
+      <MemoryRouter initialEntries={["/browse"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <NavigationIntentPreloader />
         <a href="/browse" download>
           Download
@@ -88,7 +108,7 @@ describe("NavigationIntentPreloader", () => {
         <a href="/search" target="_blank" rel="noreferrer">
           New tab
         </a>
-      </>,
+      </MemoryRouter>,
     );
 
     fireEvent.pointerDown(screen.getByRole("link", { name: "Download" }));

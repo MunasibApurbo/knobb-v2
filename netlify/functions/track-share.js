@@ -48,6 +48,23 @@ function buildDescription({ title, artist, album }) {
   return `Listen to ${title} by ${artist} on Knobb.`;
 }
 
+function normalizeRedirectPath(siteOrigin, value) {
+  const candidate = String(value || "").trim();
+  if (!candidate) return "/";
+
+  try {
+    const origin = new URL(siteOrigin);
+    const resolved = new URL(candidate, origin);
+    if (resolved.origin !== origin.origin) {
+      return "/";
+    }
+
+    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  } catch {
+    return candidate.startsWith("/") && !candidate.startsWith("//") ? candidate : "/";
+  }
+}
+
 function buildEmbedUrl(siteOrigin, trackId, query) {
   const embedQuery = new URLSearchParams();
   ["title", "artist", "album", "cover", "theme", "size"].forEach((key) => {
@@ -222,7 +239,7 @@ export async function handler(event) {
   const artist = String(query.artist || "Unknown artist").trim() || "Unknown artist";
   const album = String(query.album || "").trim();
   const cover = String(query.cover || "").trim();
-  const redirectPath = String(query.redirect || "/").trim() || "/";
+  const redirectPath = normalizeRedirectPath(siteOrigin, query.redirect);
 
   if (!trackId) {
     return {
@@ -240,7 +257,7 @@ export async function handler(event) {
   if (artist) publicQuery.set("artist", artist);
   if (album) publicQuery.set("album", album);
   if (cover) publicQuery.set("cover", cover);
-  if (redirectPath) publicQuery.set("redirect", redirectPath);
+  publicQuery.set("redirect", redirectPath);
   const shareUrl = `${siteOrigin}/track/${encodeURIComponent(trackId)}${publicQuery.toString() ? `?${publicQuery.toString()}` : ""}`;
   const redirectUrl = toAbsoluteUrl(siteOrigin, redirectPath);
   const embedUrl = buildEmbedUrl(siteOrigin, trackId, query);

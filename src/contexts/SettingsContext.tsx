@@ -32,6 +32,11 @@ export type AnimationMode = "full" | "reduced" | "off";
 export type TitleLineMode = "single" | "double";
 export type RightPanelAutoOpen = "always" | "while-playing" | "never";
 export type ExplicitBadgeVisibility = "show" | "hide";
+export type QualityBadgeVisibility = "show" | "hide";
+export type SeekbarStyle = "visualizer" | "capsule";
+export type BulkDownloadMethod = "individual-files" | "zip-archive";
+export type DownloadQualityPreference = "high" | "lossless";
+export type LosslessContainer = "flac" | "source";
 export type LyricsSyncMode = "follow" | "static";
 const LEGACY_NOIR_THEME = ["mono", "chrome"].join("");
 const RIGHT_PANEL_AUTO_OPEN_STORAGE_KEY = "right-panel-auto-open";
@@ -63,7 +68,6 @@ interface SettingsState {
     compactMode: boolean;
     showLocalFiles: boolean;
     dynamicCardsEnabled: boolean;
-    discordPresenceEnabled: boolean;
     libraryItemStyle: LibraryItemStyle;
     cardSize: MediaCardSize;
     websiteMode: WebsiteMode;
@@ -81,6 +85,8 @@ interface SettingsState {
     titleLineMode: TitleLineMode;
     rightPanelAutoOpen: RightPanelAutoOpen;
     explicitBadgeVisibility: ExplicitBadgeVisibility;
+    qualityBadgeVisibility: QualityBadgeVisibility;
+    seekbarStyle: SeekbarStyle;
     lyricsSyncMode: LyricsSyncMode;
     showFullScreenLyrics: boolean;
     fullScreenBackgroundBlur: number;
@@ -90,6 +96,23 @@ interface SettingsState {
     animationsEnabled: boolean;
     blurEffects: boolean;
     downloadFormat: DownloadFormat;
+    bulkDownloadMethod: BulkDownloadMethod;
+    forceZipAsBlob: boolean;
+    downloadLyrics: boolean;
+    downloadRomajiLyrics: boolean;
+    downloadQuality: DownloadQualityPreference;
+    losslessContainer: LosslessContainer;
+    downloadCoverArtSize: number;
+    downloadFilenameTemplate: string;
+    downloadFolderTemplate: string;
+    generateM3U: boolean;
+    generateM3U8: boolean;
+    generateCue: boolean;
+    generateNfo: boolean;
+    generateJson: boolean;
+    relativePaths: boolean;
+    separateDiscs: boolean;
+    includeCoverFile: boolean;
     scrobblePercent: string;
 }
 
@@ -101,7 +124,6 @@ interface SettingsContextType extends SettingsState {
     setCompactMode: (enabled: boolean) => void;
     setShowLocalFiles: (enabled: boolean) => void;
     setDynamicCardsEnabled: (enabled: boolean) => void;
-    setDiscordPresenceEnabled: (enabled: boolean) => void;
     setLibraryItemStyle: (style: LibraryItemStyle) => void;
     setCardSize: (size: MediaCardSize) => void;
     setWebsiteMode: (mode: WebsiteMode) => void;
@@ -119,6 +141,8 @@ interface SettingsContextType extends SettingsState {
     setTitleLineMode: (mode: TitleLineMode) => void;
     setRightPanelAutoOpen: (mode: RightPanelAutoOpen) => void;
     setExplicitBadgeVisibility: (visibility: ExplicitBadgeVisibility) => void;
+    setQualityBadgeVisibility: (visibility: QualityBadgeVisibility) => void;
+    setSeekbarStyle: (style: SeekbarStyle) => void;
     setLyricsSyncMode: (mode: LyricsSyncMode) => void;
     setShowFullScreenLyrics: (enabled: boolean) => void;
     setFullScreenBackgroundBlur: (value: number) => void;
@@ -128,6 +152,23 @@ interface SettingsContextType extends SettingsState {
     setAnimationsEnabled: (enabled: boolean) => void;
     setBlurEffects: (enabled: boolean) => void;
     setDownloadFormat: (format: DownloadFormat) => void;
+    setBulkDownloadMethod: (method: BulkDownloadMethod) => void;
+    setForceZipAsBlob: (enabled: boolean) => void;
+    setDownloadLyrics: (enabled: boolean) => void;
+    setDownloadRomajiLyrics: (enabled: boolean) => void;
+    setDownloadQuality: (quality: DownloadQualityPreference) => void;
+    setLosslessContainer: (container: LosslessContainer) => void;
+    setDownloadCoverArtSize: (size: number) => void;
+    setDownloadFilenameTemplate: (template: string) => void;
+    setDownloadFolderTemplate: (template: string) => void;
+    setGenerateM3U: (enabled: boolean) => void;
+    setGenerateM3U8: (enabled: boolean) => void;
+    setGenerateCue: (enabled: boolean) => void;
+    setGenerateNfo: (enabled: boolean) => void;
+    setGenerateJson: (enabled: boolean) => void;
+    setRelativePaths: (enabled: boolean) => void;
+    setSeparateDiscs: (enabled: boolean) => void;
+    setIncludeCoverFile: (enabled: boolean) => void;
     setScrobblePercent: (percent: string) => void;
     clearCacheAndReset: () => void;
 }
@@ -142,7 +183,6 @@ type SyncedUiPreferences = Pick<
     | "compactMode"
     | "showLocalFiles"
     | "dynamicCardsEnabled"
-    | "discordPresenceEnabled"
     | "libraryItemStyle"
     | "cardSize"
     | "websiteMode"
@@ -160,6 +200,8 @@ type SyncedUiPreferences = Pick<
     | "titleLineMode"
     | "rightPanelAutoOpen"
     | "explicitBadgeVisibility"
+    | "qualityBadgeVisibility"
+    | "seekbarStyle"
     | "lyricsSyncMode"
     | "showFullScreenLyrics"
     | "fullScreenBackgroundBlur"
@@ -190,8 +232,13 @@ const VALID_ANIMATION_MODES: AnimationMode[] = ["full", "reduced", "off"];
 const VALID_TITLE_LINE_MODES: TitleLineMode[] = ["single", "double"];
 const VALID_RIGHT_PANEL_AUTO_OPEN: RightPanelAutoOpen[] = ["always", "while-playing", "never"];
 const VALID_EXPLICIT_BADGE_VISIBILITY: ExplicitBadgeVisibility[] = ["show", "hide"];
+const VALID_QUALITY_BADGE_VISIBILITY: QualityBadgeVisibility[] = ["show", "hide"];
+const VALID_SEEKBAR_STYLES: SeekbarStyle[] = ["visualizer", "capsule"];
 const VALID_LYRICS_SYNC_MODES: LyricsSyncMode[] = ["follow", "static"];
 const VALID_MEDIA_CARD_SIZES: MediaCardSize[] = ["smaller", "small", "default", "big", "bigger"];
+const DEFAULT_DOWNLOAD_COVER_ART_SIZE = 1280;
+const DEFAULT_DOWNLOAD_FILENAME_TEMPLATE = "{trackNumber} - {artist} - {title}";
+const DEFAULT_DOWNLOAD_FOLDER_TEMPLATE = "{albumTitle} - {albumArtist}";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -221,6 +268,25 @@ function normalizeStoredPercentage(value: string | null, fallback: number) {
     if (value === null) return fallback;
     const parsed = Number(value);
     return Number.isFinite(parsed) ? clampPercentage(parsed) : fallback;
+}
+
+function clampDownloadCoverArtSize(value: number) {
+    return Math.min(Math.max(Math.round(value), 128), 4000);
+}
+
+function normalizeStoredDownloadCoverArtSize(value: string | null) {
+    if (value === null) return DEFAULT_DOWNLOAD_COVER_ART_SIZE;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? clampDownloadCoverArtSize(parsed) : DEFAULT_DOWNLOAD_COVER_ART_SIZE;
+}
+
+function normalizeStoredDownloadQuality(
+    value: string | null,
+    legacyDownloadFormat: string | null,
+): DownloadQualityPreference {
+    if (value === "lossless") return "lossless";
+    if (value === "high") return "high";
+    return normalizeDownloadFormat(legacyDownloadFormat) === "flac" ? "lossless" : "high";
 }
 
 function hasExplicitRightPanelAutoOpenPreference() {
@@ -256,7 +322,6 @@ function parseSyncedUiPreferences(value: unknown): Partial<SyncedUiPreferences> 
     const compactMode = readBooleanValue(value.compactMode);
     const showLocalFiles = readBooleanValue(value.showLocalFiles);
     const dynamicCardsEnabled = readBooleanValue(value.dynamicCardsEnabled);
-    const discordPresenceEnabled = readBooleanValue(value.discordPresenceEnabled);
     const libraryItemStyle = readEnumValue(value.libraryItemStyle, VALID_LIBRARY_ITEM_STYLES);
     const cardSize = readEnumValue(value.cardSize, VALID_MEDIA_CARD_SIZES);
     const websiteMode = readEnumValue(value.websiteMode, VALID_WEBSITE_MODES);
@@ -274,6 +339,8 @@ function parseSyncedUiPreferences(value: unknown): Partial<SyncedUiPreferences> 
     const titleLineMode = readEnumValue(value.titleLineMode, VALID_TITLE_LINE_MODES);
     const rightPanelAutoOpen = readEnumValue(value.rightPanelAutoOpen, VALID_RIGHT_PANEL_AUTO_OPEN);
     const explicitBadgeVisibility = readEnumValue(value.explicitBadgeVisibility, VALID_EXPLICIT_BADGE_VISIBILITY);
+    const qualityBadgeVisibility = readEnumValue(value.qualityBadgeVisibility, VALID_QUALITY_BADGE_VISIBILITY);
+    const seekbarStyle = readEnumValue(value.seekbarStyle, VALID_SEEKBAR_STYLES);
     const lyricsSyncMode = readEnumValue(value.lyricsSyncMode, VALID_LYRICS_SYNC_MODES);
     const showFullScreenLyrics = readBooleanValue(value.showFullScreenLyrics);
     const fullScreenBackgroundBlur = readNumberValue(value.fullScreenBackgroundBlur);
@@ -293,7 +360,6 @@ function parseSyncedUiPreferences(value: unknown): Partial<SyncedUiPreferences> 
         ...(compactMode !== undefined ? { compactMode } : {}),
         ...(showLocalFiles !== undefined ? { showLocalFiles } : {}),
         ...(dynamicCardsEnabled !== undefined ? { dynamicCardsEnabled } : {}),
-        ...(discordPresenceEnabled !== undefined ? { discordPresenceEnabled } : {}),
         ...(libraryItemStyle ? { libraryItemStyle } : {}),
         ...(cardSize ? { cardSize } : {}),
         ...(websiteMode ? { websiteMode } : {}),
@@ -311,6 +377,8 @@ function parseSyncedUiPreferences(value: unknown): Partial<SyncedUiPreferences> 
         ...(titleLineMode ? { titleLineMode } : {}),
         ...(rightPanelAutoOpen ? { rightPanelAutoOpen } : {}),
         ...(explicitBadgeVisibility ? { explicitBadgeVisibility } : {}),
+        ...(qualityBadgeVisibility ? { qualityBadgeVisibility } : {}),
+        ...(seekbarStyle ? { seekbarStyle } : {}),
         ...(lyricsSyncMode ? { lyricsSyncMode } : {}),
         ...(showFullScreenLyrics !== undefined ? { showFullScreenLyrics } : {}),
         ...(fullScreenBackgroundBlur !== undefined ? { fullScreenBackgroundBlur: clampPercentage(fullScreenBackgroundBlur) } : {}),
@@ -345,7 +413,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const [compactMode, setCompactModeState] = useState(() => safeStorageGetItem("compact-mode") === "true");
     const [showLocalFiles, setShowLocalFilesState] = useState(() => safeStorageGetItem("show-local-files") !== "false");
     const [dynamicCardsEnabled, setDynamicCardsEnabledState] = useState(() => safeStorageGetItem("dynamic-cards") === "true");
-    const [discordPresenceEnabled, setDiscordPresenceEnabledState] = useState(() => safeStorageGetItem("discord-presence-enabled") === "true");
     const [libraryItemStyle, setLibraryItemStyleState] = useState<LibraryItemStyle>(() => {
         const storedLibraryItemStyle = safeStorageGetItem("library-item-style");
         return storedLibraryItemStyle === "cover" ? "cover" : "list";
@@ -417,6 +484,14 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         const storedExplicitBadgeVisibility = safeStorageGetItem("explicit-badge-visibility");
         return storedExplicitBadgeVisibility === "hide" ? "hide" : "show";
     });
+    const [qualityBadgeVisibility, setQualityBadgeVisibilityState] = useState<QualityBadgeVisibility>(() => {
+        const storedQualityBadgeVisibility = safeStorageGetItem("quality-badge-visibility");
+        return storedQualityBadgeVisibility === "hide" ? "hide" : "show";
+    });
+    const [seekbarStyle, setSeekbarStyleState] = useState<SeekbarStyle>(() => {
+        const storedSeekbarStyle = safeStorageGetItem("seekbar-style");
+        return storedSeekbarStyle === "capsule" ? "capsule" : "visualizer";
+    });
     const [lyricsSyncMode, setLyricsSyncModeState] = useState<LyricsSyncMode>(() => {
         const storedLyricsSyncMode = safeStorageGetItem("lyrics-sync-mode");
         return storedLyricsSyncMode === "static" ? "static" : "follow";
@@ -435,6 +510,38 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const [animationsEnabled, setAnimationsEnabledState] = useState(() => safeStorageGetItem("animations") !== "false");
     const [blurEffects, setBlurEffectsState] = useState(() => safeStorageGetItem("blur-effects") !== "false");
     const [downloadFormat, setDownloadFormatState] = useState<DownloadFormat>(() => normalizeDownloadFormat(safeStorageGetItem("download-format")));
+    const [bulkDownloadMethod, setBulkDownloadMethodState] = useState<BulkDownloadMethod>(() => {
+        const storedBulkDownloadMethod = safeStorageGetItem("bulk-download-method");
+        return storedBulkDownloadMethod === "zip-archive" ? "zip-archive" : "individual-files";
+    });
+    const [forceZipAsBlob, setForceZipAsBlobState] = useState(() => safeStorageGetItem("force-zip-as-blob") === "true");
+    const [downloadLyrics, setDownloadLyricsState] = useState(() => safeStorageGetItem("download-lyrics") === "true");
+    const [downloadRomajiLyrics, setDownloadRomajiLyricsState] = useState(() => safeStorageGetItem("download-romaji-lyrics") === "true");
+    const [downloadQuality, setDownloadQualityState] = useState<DownloadQualityPreference>(() => normalizeStoredDownloadQuality(
+        safeStorageGetItem("download-quality"),
+        safeStorageGetItem("download-format"),
+    ));
+    const [losslessContainer, setLosslessContainerState] = useState<LosslessContainer>(() => {
+        const storedLosslessContainer = safeStorageGetItem("lossless-container");
+        return storedLosslessContainer === "source" ? "source" : "flac";
+    });
+    const [downloadCoverArtSize, setDownloadCoverArtSizeState] = useState(() => normalizeStoredDownloadCoverArtSize(
+        safeStorageGetItem("download-cover-art-size"),
+    ));
+    const [downloadFilenameTemplate, setDownloadFilenameTemplateState] = useState(() => (
+        safeStorageGetItem("download-filename-template") || DEFAULT_DOWNLOAD_FILENAME_TEMPLATE
+    ));
+    const [downloadFolderTemplate, setDownloadFolderTemplateState] = useState(() => (
+        safeStorageGetItem("download-folder-template") || DEFAULT_DOWNLOAD_FOLDER_TEMPLATE
+    ));
+    const [generateM3U, setGenerateM3UState] = useState(() => safeStorageGetItem("download-generate-m3u") !== "false");
+    const [generateM3U8, setGenerateM3U8State] = useState(() => safeStorageGetItem("download-generate-m3u8") === "true");
+    const [generateCue, setGenerateCueState] = useState(() => safeStorageGetItem("download-generate-cue") === "true");
+    const [generateNfo, setGenerateNfoState] = useState(() => safeStorageGetItem("download-generate-nfo") === "true");
+    const [generateJson, setGenerateJsonState] = useState(() => safeStorageGetItem("download-generate-json") === "true");
+    const [relativePaths, setRelativePathsState] = useState(() => safeStorageGetItem("download-relative-paths") === "true");
+    const [separateDiscs, setSeparateDiscsState] = useState(() => safeStorageGetItem("download-separate-discs") === "true");
+    const [includeCoverFile, setIncludeCoverFileState] = useState(() => safeStorageGetItem("download-include-cover-file") === "true");
     const [scrobblePercent, setScrobblePercentState] = useState(() => safeStorageGetItem("scrobble-percent") || "50");
     const accountSyncReadyRef = useRef(false);
     const lastSyncedUiPreferencesRef = useRef<string | null>(null);
@@ -448,7 +555,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         compactMode,
         showLocalFiles,
         dynamicCardsEnabled,
-        discordPresenceEnabled,
         libraryItemStyle,
         cardSize,
         websiteMode,
@@ -466,6 +572,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         titleLineMode,
         rightPanelAutoOpen,
         explicitBadgeVisibility,
+        qualityBadgeVisibility,
+        seekbarStyle,
         lyricsSyncMode,
         showFullScreenLyrics,
         fullScreenBackgroundBlur,
@@ -482,10 +590,11 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         cardSize,
         compactMode,
         coverArtCorners,
-        discordPresenceEnabled,
         downloadFormat,
         dynamicCardsEnabled,
         explicitBadgeVisibility,
+        qualityBadgeVisibility,
+        seekbarStyle,
         font,
         fullScreenBackgroundBlur,
         fullScreenBackgroundDarkness,
@@ -536,10 +645,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         if (preferences.dynamicCardsEnabled !== undefined) {
             setDynamicCardsEnabledState(preferences.dynamicCardsEnabled);
             safeStorageSetItem("dynamic-cards", String(preferences.dynamicCardsEnabled));
-        }
-        if (preferences.discordPresenceEnabled !== undefined) {
-            setDiscordPresenceEnabledState(preferences.discordPresenceEnabled);
-            safeStorageSetItem("discord-presence-enabled", String(preferences.discordPresenceEnabled));
         }
         if (preferences.libraryItemStyle !== undefined) {
             setLibraryItemStyleState(preferences.libraryItemStyle);
@@ -615,6 +720,14 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
             setExplicitBadgeVisibilityState(preferences.explicitBadgeVisibility);
             safeStorageSetItem("explicit-badge-visibility", preferences.explicitBadgeVisibility);
         }
+        if (preferences.qualityBadgeVisibility !== undefined) {
+            setQualityBadgeVisibilityState(preferences.qualityBadgeVisibility);
+            safeStorageSetItem("quality-badge-visibility", preferences.qualityBadgeVisibility);
+        }
+        if (preferences.seekbarStyle !== undefined) {
+            setSeekbarStyleState(preferences.seekbarStyle);
+            safeStorageSetItem("seekbar-style", preferences.seekbarStyle);
+        }
         if (preferences.lyricsSyncMode !== undefined) {
             setLyricsSyncModeState(preferences.lyricsSyncMode);
             safeStorageSetItem("lyrics-sync-mode", preferences.lyricsSyncMode);
@@ -668,6 +781,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         root.setAttribute("data-animation-mode", animationMode);
         root.setAttribute("data-title-line-mode", titleLineMode);
         root.setAttribute("data-explicit-badge-visibility", explicitBadgeVisibility);
+        root.setAttribute("data-seekbar-style", seekbarStyle);
         root.setAttribute("data-lyrics-sync-mode", lyricsSyncMode);
 
         // Apply Font
@@ -736,7 +850,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         if (showScrollbar) root.classList.add("show-scrollbars");
         else root.classList.remove("show-scrollbars");
 
-    }, [theme, font, compactMode, dynamicCardsEnabled, cardSize, websiteMode, effectiveWebsiteMode, effectiveCardSize, animationsEnabled, blurEffects, showScrollbar, sidebarStyle, playerButtonsLayout, coverArtCorners, pageDensity, accentSource, animationMode, titleLineMode, explicitBadgeVisibility, lyricsSyncMode]);
+    }, [theme, font, compactMode, dynamicCardsEnabled, cardSize, websiteMode, effectiveWebsiteMode, effectiveCardSize, animationsEnabled, blurEffects, showScrollbar, sidebarStyle, playerButtonsLayout, coverArtCorners, pageDensity, accentSource, animationMode, titleLineMode, explicitBadgeVisibility, seekbarStyle, lyricsSyncMode]);
 
     useEffect(() => {
         if (font !== "System Default") {
@@ -832,7 +946,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const setCompactMode = useCallback((e: boolean) => { setCompactModeState(e); safeStorageSetItem("compact-mode", String(e)); }, []);
     const setShowLocalFiles = useCallback((e: boolean) => { setShowLocalFilesState(e); safeStorageSetItem("show-local-files", String(e)); }, []);
     const setDynamicCardsEnabled = useCallback((e: boolean) => { setDynamicCardsEnabledState(e); safeStorageSetItem("dynamic-cards", String(e)); }, []);
-    const setDiscordPresenceEnabled = useCallback((e: boolean) => { setDiscordPresenceEnabledState(e); safeStorageSetItem("discord-presence-enabled", String(e)); }, []);
     const setLibraryItemStyle = useCallback((s: LibraryItemStyle) => { setLibraryItemStyleState(s); safeStorageSetItem("library-item-style", s); }, []);
     const setCardSize = useCallback((s: MediaCardSize) => { setCardSizeState(s); safeStorageSetItem("card-size", s); }, []);
     const setWebsiteMode = useCallback((m: WebsiteMode) => { setWebsiteModeState(m); safeStorageSetItem("website-mode", m); }, []);
@@ -853,6 +966,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         persistRightPanelAutoOpenPreference(s, true);
     }, []);
     const setExplicitBadgeVisibility = useCallback((s: ExplicitBadgeVisibility) => { setExplicitBadgeVisibilityState(s); safeStorageSetItem("explicit-badge-visibility", s); }, []);
+    const setQualityBadgeVisibility = useCallback((s: QualityBadgeVisibility) => { setQualityBadgeVisibilityState(s); safeStorageSetItem("quality-badge-visibility", s); }, []);
+    const setSeekbarStyle = useCallback((s: SeekbarStyle) => { setSeekbarStyleState(s); safeStorageSetItem("seekbar-style", s); }, []);
     const setLyricsSyncMode = useCallback((s: LyricsSyncMode) => { setLyricsSyncModeState(s); safeStorageSetItem("lyrics-sync-mode", s); }, []);
     const setShowFullScreenLyrics = useCallback((e: boolean) => {
         setShowFullScreenLyricsState(e);
@@ -878,7 +993,81 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const setDownloadFormat = useCallback((f: DownloadFormat) => {
         const normalized = normalizeDownloadFormat(f);
         setDownloadFormatState(normalized);
+        setDownloadQualityState(normalized === "flac" ? "lossless" : "high");
         safeStorageSetItem("download-format", normalized);
+        safeStorageSetItem("download-quality", normalized === "flac" ? "lossless" : "high");
+    }, []);
+    const setBulkDownloadMethod = useCallback((method: BulkDownloadMethod) => {
+        setBulkDownloadMethodState(method);
+        safeStorageSetItem("bulk-download-method", method);
+    }, []);
+    const setForceZipAsBlob = useCallback((enabled: boolean) => {
+        setForceZipAsBlobState(enabled);
+        safeStorageSetItem("force-zip-as-blob", String(enabled));
+    }, []);
+    const setDownloadLyrics = useCallback((enabled: boolean) => {
+        setDownloadLyricsState(enabled);
+        safeStorageSetItem("download-lyrics", String(enabled));
+    }, []);
+    const setDownloadRomajiLyrics = useCallback((enabled: boolean) => {
+        setDownloadRomajiLyricsState(enabled);
+        safeStorageSetItem("download-romaji-lyrics", String(enabled));
+    }, []);
+    const setDownloadQuality = useCallback((quality: DownloadQualityPreference) => {
+        setDownloadQualityState(quality);
+        safeStorageSetItem("download-quality", quality);
+        const normalizedFormat = quality === "lossless" ? "flac" : "mp3_320";
+        setDownloadFormatState(normalizedFormat);
+        safeStorageSetItem("download-format", normalizedFormat);
+    }, []);
+    const setLosslessContainer = useCallback((container: LosslessContainer) => {
+        setLosslessContainerState(container);
+        safeStorageSetItem("lossless-container", container);
+    }, []);
+    const setDownloadCoverArtSize = useCallback((size: number) => {
+        const normalized = clampDownloadCoverArtSize(size);
+        setDownloadCoverArtSizeState(normalized);
+        safeStorageSetItem("download-cover-art-size", String(normalized));
+    }, []);
+    const setDownloadFilenameTemplate = useCallback((template: string) => {
+        setDownloadFilenameTemplateState(template);
+        safeStorageSetItem("download-filename-template", template);
+    }, []);
+    const setDownloadFolderTemplate = useCallback((template: string) => {
+        setDownloadFolderTemplateState(template);
+        safeStorageSetItem("download-folder-template", template);
+    }, []);
+    const setGenerateM3U = useCallback((enabled: boolean) => {
+        setGenerateM3UState(enabled);
+        safeStorageSetItem("download-generate-m3u", String(enabled));
+    }, []);
+    const setGenerateM3U8 = useCallback((enabled: boolean) => {
+        setGenerateM3U8State(enabled);
+        safeStorageSetItem("download-generate-m3u8", String(enabled));
+    }, []);
+    const setGenerateCue = useCallback((enabled: boolean) => {
+        setGenerateCueState(enabled);
+        safeStorageSetItem("download-generate-cue", String(enabled));
+    }, []);
+    const setGenerateNfo = useCallback((enabled: boolean) => {
+        setGenerateNfoState(enabled);
+        safeStorageSetItem("download-generate-nfo", String(enabled));
+    }, []);
+    const setGenerateJson = useCallback((enabled: boolean) => {
+        setGenerateJsonState(enabled);
+        safeStorageSetItem("download-generate-json", String(enabled));
+    }, []);
+    const setRelativePaths = useCallback((enabled: boolean) => {
+        setRelativePathsState(enabled);
+        safeStorageSetItem("download-relative-paths", String(enabled));
+    }, []);
+    const setSeparateDiscs = useCallback((enabled: boolean) => {
+        setSeparateDiscsState(enabled);
+        safeStorageSetItem("download-separate-discs", String(enabled));
+    }, []);
+    const setIncludeCoverFile = useCallback((enabled: boolean) => {
+        setIncludeCoverFileState(enabled);
+        safeStorageSetItem("download-include-cover-file", String(enabled));
     }, []);
     const setScrobblePercent = useCallback((p: string) => { setScrobblePercentState(p); safeStorageSetItem("scrobble-percent", p); }, []);
 
@@ -900,7 +1089,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         compactMode, setCompactMode,
         showLocalFiles, setShowLocalFiles,
         dynamicCardsEnabled, setDynamicCardsEnabled,
-        discordPresenceEnabled, setDiscordPresenceEnabled,
         libraryItemStyle, setLibraryItemStyle,
         cardSize, setCardSize,
         websiteMode, setWebsiteMode,
@@ -918,6 +1106,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         titleLineMode, setTitleLineMode,
         rightPanelAutoOpen, setRightPanelAutoOpen,
         explicitBadgeVisibility, setExplicitBadgeVisibility,
+        qualityBadgeVisibility, setQualityBadgeVisibility,
+        seekbarStyle, setSeekbarStyle,
         lyricsSyncMode, setLyricsSyncMode,
         showFullScreenLyrics, setShowFullScreenLyrics,
         fullScreenBackgroundBlur, setFullScreenBackgroundBlur,
@@ -927,19 +1117,44 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         animationsEnabled, setAnimationsEnabled,
         blurEffects, setBlurEffects,
         downloadFormat, setDownloadFormat,
+        bulkDownloadMethod, setBulkDownloadMethod,
+        forceZipAsBlob, setForceZipAsBlob,
+        downloadLyrics, setDownloadLyrics,
+        downloadRomajiLyrics, setDownloadRomajiLyrics,
+        downloadQuality, setDownloadQuality,
+        losslessContainer, setLosslessContainer,
+        downloadCoverArtSize, setDownloadCoverArtSize,
+        downloadFilenameTemplate, setDownloadFilenameTemplate,
+        downloadFolderTemplate, setDownloadFolderTemplate,
+        generateM3U, setGenerateM3U,
+        generateM3U8, setGenerateM3U8,
+        generateCue, setGenerateCue,
+        generateNfo, setGenerateNfo,
+        generateJson, setGenerateJson,
+        relativePaths, setRelativePaths,
+        separateDiscs, setSeparateDiscs,
+        includeCoverFile, setIncludeCoverFile,
         scrobblePercent, setScrobblePercent,
         clearCacheAndReset
     }), [
         accentColor, accentSource, animationMode, animationsEnabled, blurEffects,
         bottomPlayerStyle, cardSize, clearCacheAndReset, compactMode, coverArtCorners,
-        discordPresenceEnabled, downloadFormat, dynamicCardsEnabled, explicitBadgeVisibility,
+        downloadFormat, bulkDownloadMethod, forceZipAsBlob, downloadLyrics, downloadRomajiLyrics,
+        downloadQuality, losslessContainer, downloadCoverArtSize, downloadFilenameTemplate,
+        downloadFolderTemplate, generateM3U, generateM3U8, generateCue, generateNfo,
+        generateJson, relativePaths, separateDiscs, includeCoverFile,
+        dynamicCardsEnabled, explicitBadgeVisibility, qualityBadgeVisibility, seekbarStyle,
         font, fullScreenBackgroundBlur, fullScreenBackgroundDarkness, libraryItemStyle, libraryOpenState, librarySortDefault, lyricsSyncMode,
         librarySource,
         pageDensity, playerButtonsLayout, rightPanelAutoOpen, rightPanelDefaultTab,
         rightPanelStyle, scrobblePercent, setAccentColor, setAccentSource,
         setAnimationMode, setAnimationsEnabled, setBlurEffects, setBottomPlayerStyle,
-        setCardSize, setCompactMode, setCoverArtCorners, setDiscordPresenceEnabled,
-        setDownloadFormat, setDynamicCardsEnabled, setExplicitBadgeVisibility, setFont,
+        setCardSize, setCompactMode, setCoverArtCorners,
+        setDownloadFormat, setBulkDownloadMethod, setForceZipAsBlob, setDownloadLyrics,
+        setDownloadRomajiLyrics, setDownloadQuality, setLosslessContainer, setDownloadCoverArtSize,
+        setDownloadFilenameTemplate, setDownloadFolderTemplate, setGenerateM3U, setGenerateM3U8,
+        setGenerateCue, setGenerateNfo, setGenerateJson, setRelativePaths, setSeparateDiscs,
+        setIncludeCoverFile, setDynamicCardsEnabled, setExplicitBadgeVisibility, setQualityBadgeVisibility, setSeekbarStyle, setFont,
         setFullScreenBackgroundBlur, setFullScreenBackgroundDarkness, setLibrarySource,
         setLibraryItemStyle, setLibraryOpenState, setLibrarySortDefault, setLyricsSyncMode,
         setPageDensity, setPlayerButtonsLayout, setRightPanelAutoOpen, setRightPanelDefaultTab,

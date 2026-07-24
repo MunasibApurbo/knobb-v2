@@ -24,20 +24,26 @@ vi.mock("@/lib/profilePreferences", () => ({
 function SettingsSnapshot() {
   const {
     dynamicCardsEnabled,
-    discordPresenceEnabled,
     font,
     libraryItemStyle,
     cardSize,
     websiteMode,
     rightPanelStyle,
     bottomPlayerStyle,
+    qualityBadgeVisibility,
+    seekbarStyle,
+    downloadQuality,
+    downloadFilenameTemplate,
     showFullScreenLyrics,
     showSidebar,
     showScrollbar,
-    setDiscordPresenceEnabled,
     setFont,
     setRightPanelStyle,
     setBottomPlayerStyle,
+    setQualityBadgeVisibility,
+    setSeekbarStyle,
+    setDownloadQuality,
+    setDownloadFilenameTemplate,
     setShowFullScreenLyrics,
     setWebsiteMode,
     setShowSidebar,
@@ -47,19 +53,19 @@ function SettingsSnapshot() {
   return (
     <dl>
       <div data-testid="dynamic-cards">{String(dynamicCardsEnabled)}</div>
-      <div data-testid="discord-presence">{String(discordPresenceEnabled)}</div>
       <div data-testid="font">{font}</div>
       <div data-testid="library-item-style">{libraryItemStyle}</div>
       <div data-testid="card-size">{cardSize}</div>
       <div data-testid="website-mode">{websiteMode}</div>
       <div data-testid="right-panel-style">{rightPanelStyle}</div>
       <div data-testid="bottom-player-style">{bottomPlayerStyle}</div>
+      <div data-testid="quality-badge-visibility">{qualityBadgeVisibility}</div>
+      <div data-testid="seekbar-style">{seekbarStyle}</div>
+      <div data-testid="download-quality">{downloadQuality}</div>
+      <div data-testid="download-filename-template">{downloadFilenameTemplate}</div>
       <div data-testid="show-fullscreen-lyrics">{String(showFullScreenLyrics)}</div>
       <div data-testid="show-sidebar">{String(showSidebar)}</div>
       <div data-testid="show-scrollbar">{String(showScrollbar)}</div>
-      <button type="button" onClick={() => setDiscordPresenceEnabled(true)}>
-        Enable Discord presence
-      </button>
       <button type="button" onClick={() => setFont("Space Grotesk")}>
         Use Space Grotesk
       </button>
@@ -74,6 +80,18 @@ function SettingsSnapshot() {
       </button>
       <button type="button" onClick={() => setBottomPlayerStyle("black")}>
         Black bottom player
+      </button>
+      <button type="button" onClick={() => setQualityBadgeVisibility("hide")}>
+        Hide quality badge
+      </button>
+      <button type="button" onClick={() => setSeekbarStyle("capsule")}>
+        Use capsule seekbar
+      </button>
+      <button type="button" onClick={() => setDownloadQuality("lossless")}>
+        Use lossless downloads
+      </button>
+      <button type="button" onClick={() => setDownloadFilenameTemplate("{artist} - {title}")}>
+        Use artist title template
       </button>
       <button type="button" onClick={() => setShowFullScreenLyrics(false)}>
         Hide fullscreen lyrics
@@ -132,13 +150,16 @@ describe("SettingsProvider", () => {
     );
 
     expect(screen.getByTestId("dynamic-cards")).toHaveTextContent("false");
-    expect(screen.getByTestId("discord-presence")).toHaveTextContent("false");
     expect(screen.getByTestId("font")).toHaveTextContent("System Default");
     expect(screen.getByTestId("library-item-style")).toHaveTextContent("list");
     expect(screen.getByTestId("card-size")).toHaveTextContent("small");
     expect(screen.getByTestId("website-mode")).toHaveTextContent("roundish");
     expect(screen.getByTestId("right-panel-style")).toHaveTextContent("artwork");
     expect(screen.getByTestId("bottom-player-style")).toHaveTextContent("current");
+    expect(screen.getByTestId("quality-badge-visibility")).toHaveTextContent("show");
+    expect(screen.getByTestId("seekbar-style")).toHaveTextContent("visualizer");
+    expect(screen.getByTestId("download-quality")).toHaveTextContent("high");
+    expect(screen.getByTestId("download-filename-template")).toHaveTextContent("{trackNumber} - {artist} - {title}");
     expect(screen.getByTestId("show-fullscreen-lyrics")).toHaveTextContent("true");
     expect(screen.getByTestId("show-sidebar")).toHaveTextContent("true");
     expect(screen.getByTestId("show-scrollbar")).toHaveTextContent("true");
@@ -222,6 +243,60 @@ describe("SettingsProvider", () => {
     expect(window.localStorage.getItem("bottom-player-style")).toBe("black");
   });
 
+  it("persists quality badge visibility changes", () => {
+    render(
+      <SettingsProvider>
+        <SettingsSnapshot />
+      </SettingsProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide quality badge" }));
+
+    expect(screen.getByTestId("quality-badge-visibility")).toHaveTextContent("hide");
+    expect(window.localStorage.getItem("quality-badge-visibility")).toBe("hide");
+  });
+
+  it("persists seekbar style changes", () => {
+    render(
+      <SettingsProvider>
+        <SettingsSnapshot />
+      </SettingsProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Use capsule seekbar" }));
+
+    expect(screen.getByTestId("seekbar-style")).toHaveTextContent("capsule");
+    expect(window.localStorage.getItem("seekbar-style")).toBe("capsule");
+    expect(document.documentElement.getAttribute("data-seekbar-style")).toBe("capsule");
+  });
+
+  it("persists download quality changes and keeps legacy download format aligned", () => {
+    render(
+      <SettingsProvider>
+        <SettingsSnapshot />
+      </SettingsProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Use lossless downloads" }));
+
+    expect(screen.getByTestId("download-quality")).toHaveTextContent("lossless");
+    expect(window.localStorage.getItem("download-quality")).toBe("lossless");
+    expect(window.localStorage.getItem("download-format")).toBe("flac");
+  });
+
+  it("persists download filename template changes", () => {
+    render(
+      <SettingsProvider>
+        <SettingsSnapshot />
+      </SettingsProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Use artist title template" }));
+
+    expect(screen.getByTestId("download-filename-template")).toHaveTextContent("{artist} - {title}");
+    expect(window.localStorage.getItem("download-filename-template")).toBe("{artist} - {title}");
+  });
+
   it("persists full-screen lyrics visibility changes", () => {
     render(
       <SettingsProvider>
@@ -261,19 +336,6 @@ describe("SettingsProvider", () => {
     expect(screen.getByTestId("font")).toHaveTextContent("Inter");
     expect(window.localStorage.getItem("app-font")).toBe("Inter");
     expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe('"Inter", sans-serif');
-  });
-
-  it("persists Discord presence preference", () => {
-    render(
-      <SettingsProvider>
-        <SettingsSnapshot />
-      </SettingsProvider>
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Enable Discord presence" }));
-
-    expect(screen.getByTestId("discord-presence")).toHaveTextContent("true");
-    expect(window.localStorage.getItem("discord-presence-enabled")).toBe("true");
   });
 
   it("keeps the selected website mode on narrow viewports", () => {

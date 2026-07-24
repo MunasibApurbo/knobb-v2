@@ -14,6 +14,7 @@ import {
   useStrongDesktopEffects,
 } from "@/lib/performanceProfile";
 import { playLandingTransition } from "./landing/intro";
+import { useLandingDocumentScroll } from "./landing/useLandingDocumentScroll";
 
 interface ServiceCardProps {
   id: string;
@@ -25,19 +26,12 @@ interface ServiceCardProps {
   isReversed?: boolean;
 }
 
-let heroModelModulePromise: Promise<{ default: typeof import("./landing/components/HeroModel").HeroModel }> | null = null;
+const loadHeroModelModule = () => import("./landing/components/HeroModel");
 
-function preloadHeroModelModule() {
-  if (!heroModelModulePromise) {
-    heroModelModulePromise = import("./landing/components/HeroModel").then((module) => ({
-      default: module.HeroModel,
-    }));
-  }
-
-  return heroModelModulePromise;
-}
-
-const DeferredPreloadedHeroModel = lazy(preloadHeroModelModule);
+const DeferredHeroModel = lazy(async () => {
+  const module = await loadHeroModelModule();
+  return { default: module.HeroModel };
+});
 
 const DeferredLibrarySync = lazy(async () => {
   const module = await import("./landing/components/LibrarySync");
@@ -54,7 +48,15 @@ function StaticHeroFallback() {
     <div className="hero-static-shell" aria-hidden="true">
       <div className="hero-static-grid" />
       <div className="hero-static-glow" />
-      <div className="hero-static-visual" />
+      <div className="hero-static-visual">
+        <div className="hero-static-orb hero-static-orb-a" />
+        <div className="hero-static-orb hero-static-orb-b" />
+        <div className="hero-static-orb hero-static-orb-c" />
+        <div className="hero-static-gridline hero-static-gridline-a" />
+        <div className="hero-static-gridline hero-static-gridline-b" />
+        <div className="hero-static-panel hero-static-panel-a" />
+        <div className="hero-static-panel hero-static-panel-b" />
+      </div>
       <div className="hero-static-badge">
         <BrandLogo showLabel withInteractiveKnob className="scale-110" textClassName="text-2xl" />
       </div>
@@ -99,6 +101,7 @@ export default function LandingPage() {
   const lowEndDevice = useLowEndDevice();
   const strongDesktopEffects = useStrongDesktopEffects();
   const startupBudget = readStartupPerformanceBudget();
+  const heroModelReady = useDeferredMount(1100);
   const secondaryVisualsReady = useDeferredMount(700);
   const [viewportSize, setViewportSize] = useState(() => ({
     width: typeof window === "undefined" ? 1600 : window.innerWidth,
@@ -113,6 +116,9 @@ export default function LandingPage() {
     hasHoverCapablePointer &&
     !startupBudget.constrainedNetwork;
   const shouldUseStaticHero = !allowPremiumLandingMotion || viewportProfile.isTabletOrSmaller;
+  const shouldRenderDeferredHeroModel = !shouldUseStaticHero && heroModelReady;
+
+  useLandingDocumentScroll();
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -138,18 +144,13 @@ export default function LandingPage() {
   }, []);
 
   useEffect(() => {
-    if (typeof window === "undefined" || shouldUseStaticHero) {
-      return;
-    }
-
-    void preloadHeroModelModule();
-  }, [shouldUseStaticHero]);
-
-  useEffect(() => {
     if (!containerRef.current) return;
 
     const container = containerRef.current;
-    const stopIntro = playLandingTransition(container, { lowEndDevice, prefersReducedMotion });
+    const stopIntro = playLandingTransition(container, {
+      lowEndDevice,
+      prefersReducedMotion,
+    });
     const shouldLoadInteractiveDesktopMotion =
       allowPremiumLandingMotion &&
       viewportProfile.viewportKind === "desktop" &&
@@ -188,12 +189,14 @@ export default function LandingPage() {
       window.removeEventListener("scroll", handleActivationEvent);
       window.removeEventListener("wheel", handleActivationEvent);
       window.removeEventListener("pointerdown", handleActivationEvent);
+      window.removeEventListener("touchstart", handleActivationEvent);
       window.removeEventListener("keydown", handleActivationEvent);
     };
 
     window.addEventListener("scroll", handleActivationEvent, { passive: true });
     window.addEventListener("wheel", handleActivationEvent, { passive: true });
     window.addEventListener("pointerdown", handleActivationEvent, { passive: true });
+    window.addEventListener("touchstart", handleActivationEvent, { passive: true });
     window.addEventListener("keydown", handleActivationEvent);
     fallbackTimer = window.setTimeout(startInteractiveMotion, 1800);
 
@@ -217,12 +220,12 @@ export default function LandingPage() {
       data-landing-height={viewportProfile.heightKind}
     >
       <LandingMenu />
-      {shouldUseStaticHero ? (
-        <StaticHeroFallback />
-      ) : (
+      {shouldRenderDeferredHeroModel ? (
         <Suspense fallback={<StaticHeroFallback />}>
-          <DeferredPreloadedHeroModel />
+          <DeferredHeroModel />
         </Suspense>
+      ) : (
+        <StaticHeroFallback />
       )}
 
       {/* Transition Overlay */}
@@ -250,21 +253,35 @@ export default function LandingPage() {
 
       {/* Featured Work (Horizontal Scroll) */}
       <section className="featured-work">
-        <div className="featured-images" aria-hidden="true" />
+        <div className="featured-images">
+            {/* Dynamically populated by hook for 1:1 positioning */}
+        </div>
         <div className="featured-titles">
           <div className="featured-title-wrapper">
             <h1 className="featured-title">Trending Tracks</h1>
           </div>
           <div className="featured-title-wrapper">
+            <div className="featured-title-img">
+              <img src="/images/featured/feat-1.webp" alt="Featured Track" loading="lazy" decoding="async" width="300" height="300" />
+            </div>
             <h1 className="featured-title">Sub Urban - Cradles</h1>
           </div>
           <div className="featured-title-wrapper">
+            <div className="featured-title-img">
+              <img src="/images/featured/feat-2.webp" alt="Featured Track" loading="lazy" decoding="async" width="300" height="300" />
+            </div>
             <h1 className="featured-title">Imagine Dragons - Believer</h1>
           </div>
           <div className="featured-title-wrapper">
+            <div className="featured-title-img">
+              <img src="/images/featured/feat-3.webp" alt="Featured Track" loading="lazy" decoding="async" width="300" height="300" />
+            </div>
             <h1 className="featured-title">Bebe Rexha - I'm a Mess</h1>
           </div>
           <div className="featured-title-wrapper">
+            <div className="featured-title-img">
+              <img src="/images/featured/feat-4.webp" alt="Featured Track" loading="lazy" decoding="async" width="300" height="300" />
+            </div>
             <h1 className="featured-title">Billie Eilish - Happier Than Ever</h1>
           </div>
         </div>
@@ -335,7 +352,7 @@ export default function LandingPage() {
             </div>
             <div className="footer-col">
               <p className="footer-label">SOCIAL</p>
-              <p><a href="https://github.com/MunasibApurbo/knobb-desktop" target="_blank" rel="noopener noreferrer">GITHUB</a></p>
+              <p><a href="https://github.com/MunasibApurbo" target="_blank" rel="noopener noreferrer">GITHUB</a></p>
             </div>
             <div className="footer-col">
               <p className="footer-label">LEGAL</p>

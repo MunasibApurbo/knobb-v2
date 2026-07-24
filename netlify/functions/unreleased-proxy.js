@@ -17,6 +17,11 @@ const DEFAULT_HEADERS = {
   Vary: "Origin",
 };
 
+function looksLikeHtmlDocument(value) {
+  const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return normalized.startsWith("<!doctype html") || normalized.startsWith("<html");
+}
+
 function resolveProxyTarget(queryStringParameters = {}) {
   const resource = queryStringParameters.resource;
 
@@ -122,21 +127,26 @@ async function fetchWithTimeout(target, timeoutMs = 10000) {
 
 async function fetchFirstSuccessful(targets, timeoutMs = 10000) {
   const targetList = Array.isArray(targets) ? targets : [targets];
-  let lastResponse = null;
 
   for (const target of targetList) {
     try {
       const response = await fetchWithTimeout(target, timeoutMs);
-      lastResponse = response;
-      if (response.ok) {
-        return response;
+      if (!response.ok) continue;
+
+      const responseType = response.headers.get("content-type") || "";
+      const responseText = await response.clone().text();
+      if (responseType.includes("text/html") || looksLikeHtmlDocument(responseText)) {
+        console.warn("unreleased-proxy skipping HTML upstream response", target, response.status, responseType);
+        continue;
       }
+
+      return response;
     } catch (error) {
       console.warn("unreleased-proxy upstream target failed", target, error);
     }
   }
 
-  return lastResponse;
+  return null;
 }
 
 export async function handler(event) {

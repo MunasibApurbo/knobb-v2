@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { useLikedSongs } from "@/contexts/LikedSongsContext";
@@ -43,6 +43,7 @@ const OPEN_OVERLAY_SELECTOR = [
 
 const YOUTUBE_PLAYBACK_SPEEDS = [0.8, 1, 1.25, 1.5, 2] as const;
 const VIDEO_FRAME_STEP_SECONDS = 1 / 30;
+const CUSTOM_FULLSCREEN_PLAYBACK_RESTORE_CHECK_DELAYS_MS = [0, 160, 360] as const;
 
 type PictureInPictureDocument = Document & {
   exitPictureInPicture?: () => Promise<void>;
@@ -103,27 +104,6 @@ function getSteppedPlaybackSpeed(playbackSpeed: number, direction: -1 | 1) {
   const currentIndex = getClosestPlaybackSpeedIndex(playbackSpeed);
   const nextIndex = Math.max(0, Math.min(YOUTUBE_PLAYBACK_SPEEDS.length - 1, currentIndex + direction));
   return YOUTUBE_PLAYBACK_SPEEDS[nextIndex];
-}
-
-async function toggleFullscreenForCurrentMedia(preferMediaElement: boolean) {
-  if (typeof document === "undefined") return;
-
-  if (document.fullscreenElement) {
-    await document.exitFullscreen?.().catch(() => undefined);
-    return;
-  }
-
-  const mediaElement = getAudioEngine().getMediaElement();
-  const fullscreenTarget = preferMediaElement && mediaElement instanceof HTMLVideoElement
-    ? mediaElement
-    : document.documentElement;
-
-  const fallbackTarget = document.documentElement;
-
-  await fullscreenTarget.requestFullscreen?.().catch(async () => {
-    if (fullscreenTarget === fallbackTarget) return;
-    await fallbackTarget.requestFullscreen?.().catch(() => undefined);
-  });
 }
 
 async function togglePictureInPictureForCurrentMedia() {
@@ -188,6 +168,7 @@ export function useKeyboardShortcuts() {
   const {
     addToQueue,
     currentTrack,
+    isFullScreen,
     isPlaying,
     next,
     openRightPanel,
@@ -200,6 +181,7 @@ export function useKeyboardShortcuts() {
     setPlaybackSpeed,
     setRightPanelOpen,
     showRightPanel,
+    toggleFullScreen,
     togglePlay,
     toggleRepeat,
     toggleRightPanel,
@@ -232,6 +214,7 @@ export function useKeyboardShortcuts() {
   const setRightPanelOpenRef = useRef(setRightPanelOpen);
   const setVolumeRef = useRef(setVolume);
   const showRightPanelRef = useRef(showRightPanel);
+  const toggleFullScreenRef = useRef(toggleFullScreen);
   const toggleLikeRef = useRef(toggleLike);
   const togglePlayRef = useRef(togglePlay);
   const toggleRepeatRef = useRef(toggleRepeat);
@@ -239,6 +222,48 @@ export function useKeyboardShortcuts() {
   const toggleShuffleRef = useRef(toggleShuffle);
   const volumeRef = useRef(volume);
   const preservePlaybackOnFullscreenExitRef = useRef(false);
+  const preservePlaybackOnCustomFullscreenTransitionRef = useRef(false);
+  const previousCustomFullscreenRef = useRef(isFullScreen);
+  const customFullscreenRestoreTimerIdsRef = useRef<number[]>([]);
+
+  const clearCustomFullscreenRestoreTimers = useCallback(() => {
+    if (typeof window === "undefined" || customFullscreenRestoreTimerIdsRef.current.length === 0) {
+      customFullscreenRestoreTimerIdsRef.current = [];
+      return;
+    }
+
+    for (const timerId of customFullscreenRestoreTimerIdsRef.current) {
+      window.clearTimeout(timerId);
+    }
+
+    customFullscreenRestoreTimerIdsRef.current = [];
+  }, []);
+
+  const scheduleCustomFullscreenPlaybackRestore = useCallback((shouldRestorePlayback: boolean) => {
+    if (typeof window === "undefined" || !shouldRestorePlayback) {
+      return;
+    }
+
+    clearCustomFullscreenRestoreTimers();
+
+    for (const delay of CUSTOM_FULLSCREEN_PLAYBACK_RESTORE_CHECK_DELAYS_MS) {
+      const timerId = window.setTimeout(() => {
+        if (!shouldRestorePlayback || !currentTrackRef.current) {
+          return;
+        }
+
+        const mediaPaused = playbackModeRef.current === "youtube-embed"
+          ? getYoutubeEmbedManager().isPaused()
+          : getAudioEngine().getMediaElement().paused;
+
+        if (mediaPaused) {
+          togglePlayRef.current();
+        }
+      }, delay);
+
+      customFullscreenRestoreTimerIdsRef.current.push(timerId);
+    }
+  }, [clearCustomFullscreenRestoreTimers]);
 
   useLayoutEffect(() => {
     activeScopeRef.current = activeScope;
@@ -261,6 +286,7 @@ export function useKeyboardShortcuts() {
     setRightPanelOpenRef.current = setRightPanelOpen;
     setVolumeRef.current = setVolume;
     showRightPanelRef.current = showRightPanel;
+    toggleFullScreenRef.current = toggleFullScreen;
     toggleLikeRef.current = toggleLike;
     togglePlayRef.current = togglePlay;
     toggleRepeatRef.current = toggleRepeat;
@@ -272,6 +298,7 @@ export function useKeyboardShortcuts() {
     addToQueue,
     collapsed,
     currentTrack,
+    isFullScreen,
     currentTime,
     duration,
     isPlaying,
@@ -288,6 +315,7 @@ export function useKeyboardShortcuts() {
     setRightPanelOpen,
     setVolume,
     showRightPanel,
+    toggleFullScreen,
     toggleLike,
     togglePlay,
     toggleRepeat,
@@ -299,6 +327,35 @@ export function useKeyboardShortcuts() {
   useEffect(() => {
     if (volume > 0) prevVolumeRef.current = volume;
   }, [volume]);
+
+  useEffect(() => {
+    const wasFullScreen = previousCustomFullscreenRef.current;
+    previousCustomFullscreenRef.current = isFullScreen;
+
+    if (isFullScreen) {
+      preservePlaybackOnCustomFullscreenTransitionRef.current = Boolean(currentTrack && isPlaying);
+
+      if (!wasFullScreen) {
+        scheduleCustomFullscreenPlaybackRestore(preservePlaybackOnCustomFullscreenTransitionRef.current);
+      }
+      return;
+    }
+
+    if (!wasFullScreen || !preservePlaybackOnCustomFullscreenTransitionRef.current) {
+      if (!wasFullScreen) {
+        clearCustomFullscreenRestoreTimers();
+      }
+      return;
+    }
+
+    const shouldRestorePlayback = preservePlaybackOnCustomFullscreenTransitionRef.current;
+    preservePlaybackOnCustomFullscreenTransitionRef.current = false;
+    scheduleCustomFullscreenPlaybackRestore(shouldRestorePlayback);
+
+    return () => {
+      clearCustomFullscreenRestoreTimers();
+    };
+  }, [clearCustomFullscreenRestoreTimers, currentTrack, isFullScreen, isPlaying, scheduleCustomFullscreenPlaybackRestore]);
 
   useEffect(() => {
     preservePlaybackOnFullscreenExitRef.current = Boolean(
@@ -331,9 +388,10 @@ export function useKeyboardShortcuts() {
       }
 
       preservePlaybackOnFullscreenExitRef.current = false;
+      const shouldRestorePlayback = true;
       clearRestorePlaybackTimer();
       restorePlaybackTimerId = window.setTimeout(() => {
-        if (document.fullscreenElement || currentTrackRef.current?.isVideo !== true) {
+        if (!shouldRestorePlayback || document.fullscreenElement || currentTrackRef.current?.isVideo !== true) {
           return;
         }
 
@@ -661,8 +719,10 @@ export function useKeyboardShortcuts() {
           break;
         case "f":
         case "F":
-          event.preventDefault();
-          void toggleFullscreenForCurrentMedia(activeTrack?.isVideo === true);
+          if (activeTrack) {
+            event.preventDefault();
+            toggleFullScreenRef.current();
+          }
           break;
         case "i":
         case "I":

@@ -108,6 +108,7 @@ export function LikedSongsProvider({ children }: { children: React.ReactNode }) 
       const { data, error } = await supabase
         .from("liked_songs")
         .select("track_data,track_key,liked_at")
+        .eq("user_id", user.id)
         .order("liked_at", { ascending: false });
 
       if (error) throw error;

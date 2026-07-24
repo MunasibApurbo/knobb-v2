@@ -24,7 +24,7 @@ describe("RequireAuth", () => {
     requireAuthMocks.loading = true;
 
     render(
-      <MemoryRouter initialEntries={["/profile"]}>
+      <MemoryRouter initialEntries={["/profile"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route
             path="/profile"
@@ -46,7 +46,7 @@ describe("RequireAuth", () => {
     requireAuthMocks.loading = true;
 
     render(
-      <MemoryRouter initialEntries={["/admin"]}>
+      <MemoryRouter initialEntries={["/admin"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route
             path="/admin"

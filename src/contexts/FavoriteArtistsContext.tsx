@@ -121,6 +121,7 @@ export function FavoriteArtistsProvider({ children }: { children: React.ReactNod
             const { data, error } = await supabase
                 .from("favorite_artists")
                 .select("*")
+                .eq("user_id", user.id)
                 .order("created_at", { ascending: false });
 
             if (error) throw error;

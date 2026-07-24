@@ -18,8 +18,6 @@ const settingsValue: NonNullable<ContextType<typeof SettingsContext>> = {
   setShowLocalFiles: () => {},
   dynamicCardsEnabled: true,
   setDynamicCardsEnabled: () => {},
-  discordPresenceEnabled: false,
-  setDiscordPresenceEnabled: () => {},
   libraryItemStyle: "list",
   setLibraryItemStyle: () => {},
   cardSize: "default",

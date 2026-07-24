@@ -191,7 +191,13 @@ export default function AlbumPage() {
 
     try {
       const quality = downloadFormat === "flac" ? "LOSSLESS" : "HIGH";
-      const result = await downloadTracks(tracks, quality);
+      const result = await downloadTracks(tracks, quality, {
+        title: albumInfo.title,
+        albumArtist: albumInfo.artist,
+        coverUrl: albumInfo.coverUrl || tracks[0]?.coverUrl || null,
+        year: albumInfo.year || null,
+        collectionType: "album",
+      });
 
       if (result.successCount === result.total) {
         toast.success(`Downloaded ${albumInfo.title}`);

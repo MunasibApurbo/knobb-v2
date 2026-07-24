@@ -66,6 +66,7 @@ const LANDING_BACKGROUND_ROUTE_PATHS = [
   "/search",
   "/auth",
 ] as const;
+const MAX_BACKGROUND_ROUTE_WARMUPS = 2;
 
 function waitForBackgroundSlot(timeout = 1400) {
   return new Promise<void>((resolve) => {
@@ -79,7 +80,8 @@ function waitForBackgroundSlot(timeout = 1400) {
       return;
     }
 
-    window.setTimeout(resolve, Math.min(timeout, 900));
+    const delay = Number.isFinite(timeout) ? Math.max(0, timeout) : 0;
+    window.setTimeout(resolve, delay);
   });
 }
 
@@ -194,10 +196,6 @@ export function preloadRouteModule(pathname: string) {
   return preloadPromise;
 }
 
-export function preloadInitialRouteModule(pathname: string) {
-  return preloadRouteModule(pathname);
-}
-
 export function preloadHrefRoute(target: string | URL | null | undefined) {
   const pathname = getPreloadablePathname(target);
   if (!pathname) {
@@ -215,11 +213,9 @@ export function warmInternalRouteModulesInBackground(currentPathname = APP_HOME_
   internalRouteWarmupPromise = (async () => {
     const normalizedPathname = normalizePathname(currentPathname);
     const warmRoutePaths = getLikelyWarmRoutePaths(normalizedPathname)
-      .filter((pathname) => pathname !== normalizedPathname);
-    const backgroundInternalRouteLoaders: RouteModuleLoader[] = [
-      internalAppLoader,
-      ...warmRoutePaths.map((pathname) => getRouteLoader(pathname)),
-    ];
+      .filter((pathname) => pathname !== normalizedPathname)
+      .slice(0, MAX_BACKGROUND_ROUTE_WARMUPS);
+    const backgroundInternalRouteLoaders = warmRoutePaths.map((pathname) => getRouteLoader(pathname));
 
     for (const load of backgroundInternalRouteLoaders) {
       await waitForBackgroundSlot();

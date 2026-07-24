@@ -55,8 +55,23 @@ function looksLikeHtmlDocument(value: string) {
   return normalized.startsWith("<!doctype html") || normalized.startsWith("<html");
 }
 
-function buildUnexpectedResponseError(endpoint: string, responseText: string, responseType: string | null) {
+function looksLikeKnobbAppShell(value: string) {
+  return value.includes('<div id="root"></div>') && value.includes("<title>KNOBB</title>");
+}
+
+function buildUnexpectedResponseError(
+  endpoint: string,
+  responseText: string,
+  responseType: string | null,
+  responseStatus?: number,
+) {
   if (looksLikeHtmlDocument(responseText)) {
+    if (looksLikeKnobbAppShell(responseText)) {
+      return new Error(
+        `YouTube Music proxy is unavailable on this deployment: ${endpoint} returned the app shell instead of JSON${typeof responseStatus === "number" ? ` (HTTP ${responseStatus})` : ""}`,
+      );
+    }
+
     return new Error(`YouTube Music proxy returned HTML instead of JSON from ${endpoint}`);
   }
 
@@ -119,22 +134,24 @@ async function requestYoutubeMusic<T>(action: string, params: Record<string, str
       const responseType = response.headers.get("content-type");
 
       if (!response.ok) {
-        lastError = new Error(responseText || `YouTube Music request failed: ${response.status}`);
+        lastError = responseText
+          ? buildUnexpectedResponseError(endpoint, responseText, responseType, response.status)
+          : new Error(`YouTube Music request failed: ${response.status}`);
         continue;
       }
 
       try {
         const payload = JSON.parse(responseText) as YoutubeMusicProxyResponse<T>;
         if (!("data" in payload)) {
-          throw buildUnexpectedResponseError(endpoint, responseText, responseType);
+          throw buildUnexpectedResponseError(endpoint, responseText, responseType, response.status);
         }
         return payload.data;
       } catch (error) {
         lastError = error instanceof SyntaxError
-          ? buildUnexpectedResponseError(endpoint, responseText, responseType)
+          ? buildUnexpectedResponseError(endpoint, responseText, responseType, response.status)
           : error instanceof Error
             ? error
-            : buildUnexpectedResponseError(endpoint, responseText, responseType);
+            : buildUnexpectedResponseError(endpoint, responseText, responseType, response.status);
       }
     }
 

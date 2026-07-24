@@ -1116,6 +1116,20 @@ export default function SearchPage() {
             <Loader2 className="w-6 h-6 animate-spin mx-auto mb-3" />
             Searching...
           </div>
+        ) : selectedSourceState.status === "error" ? (
+          <div className="px-6 py-12 text-center text-muted-foreground md:py-20">
+            <div className="mx-auto flex max-w-xl flex-col items-center gap-3">
+              <AlertTriangle className="h-6 w-6 text-amber-100" />
+              <p className="text-sm font-medium text-foreground">
+                {youtubeMusicSearchOnlyMode ? "YouTube Music is unavailable on this publish." : "Search is temporarily unavailable."}
+              </p>
+              <p className="text-sm leading-6 text-muted-foreground">
+                {selectedSourceState.error || (youtubeMusicSearchOnlyMode
+                  ? "The YouTube Music proxy did not respond correctly."
+                  : "Try again in a moment.")}
+              </p>
+            </div>
+          </div>
         ) : !query.trim() ? (
           <div className="py-12 px-6 text-center text-muted-foreground md:py-20">
             {youtubeMusicSearchOnlyMode ? (

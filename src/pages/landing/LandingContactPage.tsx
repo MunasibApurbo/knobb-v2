@@ -6,6 +6,7 @@ import {
   usePrefersReducedMotion,
 } from "@/lib/performanceProfile";
 import { playLandingTransition } from "./intro";
+import { useLandingDocumentScroll } from "./useLandingDocumentScroll";
 
 // Import styles
 import "./css/transition.css";
@@ -21,11 +22,16 @@ export default function LandingContactPage() {
   const prefersReducedMotion = usePrefersReducedMotion();
   const lowEndDevice = useLowEndDevice();
 
+  useLandingDocumentScroll();
+
   useEffect(() => {
     if (!containerRef.current) return;
 
     const container = containerRef.current;
-    const stopIntro = playLandingTransition(container, { lowEndDevice, prefersReducedMotion });
+    const stopIntro = playLandingTransition(container, {
+      lowEndDevice,
+      prefersReducedMotion,
+    });
     const shouldLoadInteractiveDesktopMotion =
       !prefersReducedMotion && !lowEndDevice && window.innerWidth > 1000;
 
@@ -129,7 +135,7 @@ export default function LandingContactPage() {
                 <option value="" disabled>Select project type</option>
                 <option value="website">Website Development</option>
                 <option value="webapp">Web Application</option>
-                <option value="desktopapp">Desktop Application</option>
+                <option value="mobileapp">Mobile Application</option>
                 <option value="ecommerce">E-commerce Platform</option>
                 <option value="redesign">Website Redesign</option>
                 <option value="consultation">Consultation</option>

@@ -108,13 +108,9 @@ Useful commands:
 ```sh
 npm run build
 npm run build:backup
-npm run desktop:app
-npm run desktop:app:dev
-npm run desktop:package:mac
 npm run test
 npm run lint
 npm run preflight
-npm run discord:bridge
 ```
 
 ## Environment Variables
@@ -136,61 +132,6 @@ Copy `.env.example` to `.env.local` and fill in your own values before starting 
 
 The current frontend code does not require a music proxy env var for normal playback/search. The direct music layer uses its built-in upstream instance pool.
 
-## Desktop App
-
-This repo can publish installable macOS and Windows apps from the same codebase.
-
-Local desktop usage:
-
-```sh
-npm run build
-npm run desktop:app
-```
-
-Desktop development against Vite:
-
-```sh
-npm run dev
-npm run desktop:app:dev
-```
-
-Packaging commands:
-
-```sh
-npm run desktop:package:mac
-npm run desktop:package:win
-```
-
-What the desktop build does:
-
-- loads the real app at `/app`, so the packaged app never opens the marketing landing page
-- keeps the native tray + Discord presence bridge
-- uses `electron-updater` against tagged GitHub Releases from this repo
-- makes published Windows builds auto-update when you ship newer tagged releases from the current codebase
-
-Desktop release flow:
-
-1. Bump the app version with one of:
-   - `npm run desktop:release:patch`
-   - `npm run desktop:release:minor`
-   - `npm run desktop:release:major`
-2. Commit the version bump.
-3. Push a matching git tag like `v0.1.8`.
-4. GitHub Actions publishes the Windows installer and update metadata used by auto-update.
-5. GitHub Actions publishes signed macOS installers when Apple signing secrets are configured.
-
-Required desktop release secrets:
-
-- macOS signing + notarization: `APPLE_CSC_LINK`, `APPLE_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`
-- optional Windows signing: `WINDOWS_CSC_LINK`, `WINDOWS_CSC_KEY_PASSWORD`
-
-Required GitHub repository variables for desktop builds:
-
-- `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_PUBLISHABLE_KEY`
-- optional: `VITE_SITE_URL`
-- optional: `VITE_TURNSTILE_SITE_KEY`
-
 ## Website Deployment
 
 This repo now targets the website only.
@@ -201,7 +142,6 @@ GitHub Actions delivery flow:
    - build the web app
    - deploy Supabase migrations and edge functions
    - deploy the website and Netlify functions
-2. Push a `v*` tag to publish desktop installers from the same repo
 
 Required GitHub repository variables:
 
@@ -214,25 +154,6 @@ Required GitHub repository secrets:
 
 - automated website deploy: `NETLIFY_AUTH_TOKEN`, `NETLIFY_SITE_ID`
 - automated Supabase deploy: `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`
-
-## Discord Rich Presence
-
-Use the local Discord bridge on the same machine as Discord desktop.
-
-Setup:
-
-1. Copy [discord-presence.bridge.example.json](discord-presence.bridge.example.json) to `discord-presence.bridge.json`.
-2. Set `clientId` to your Discord application client ID.
-3. Set `siteUrl` to your real Knobb web app URL if you are not running Knobb locally.
-4. Optional: upload Rich Presence art assets in your Discord application and set `largeImageKey`, `playImageKey`, and `pauseImageKey`.
-5. Start the bridge with `npm run discord:bridge`.
-6. Open Discord desktop and enable `Discord activity status` in Settings.
-
-Notes:
-
-- The browser bridge listens on `http://127.0.0.1:32145` by default.
-- The browser app can queue activity for the local bridge, but Discord will only show presence if the bridge is running and your Discord client is open.
-- `discord-presence.bridge.json` is gitignored on purpose because it contains your local app configuration.
 
 ## Supabase Requirements
 

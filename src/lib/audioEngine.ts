@@ -259,7 +259,12 @@ export class AudioEngine {
     this.hostTransferPlaybackRestoreTimer = window.setTimeout(() => {
       this.hostTransferPlaybackRestoreTimer = null;
 
-      if (transferId !== this.hostTransferPlaybackRestoreId || !this.audio.paused) {
+      if (transferId !== this.hostTransferPlaybackRestoreId) {
+        return;
+      }
+
+      if (!this.audio.paused) {
+        this.startProgressUpdates();
         return;
       }
 
@@ -359,6 +364,10 @@ export class AudioEngine {
     return Math.max(0, Math.min(1, this.companionAudio?.volume ?? this.audio.volume));
   }
 
+  private isCompanionPlaybackActive() {
+    return Boolean(this.companionAudio && !this.companionAudio.paused);
+  }
+
   private getActiveProgressTime() {
     if (!this.companionAudio) {
       return this.audio.currentTime;
@@ -454,11 +463,21 @@ export class AudioEngine {
     });
     audio.addEventListener("pause", () => {
       if (audio !== this.audio) return;
+      if (this.isCompanionPlaybackActive()) {
+        this.emitProgress();
+        this.startProgressUpdates();
+        return;
+      }
       this.stopProgressUpdates();
       if (!this.isCrossfading) this.onPause?.();
     });
     audio.addEventListener("ended", () => {
       if (audio !== this.audio) return;
+      if (this.isCompanionPlaybackActive()) {
+        this.emitProgress();
+        this.startProgressUpdates();
+        return;
+      }
       this.stopProgressUpdates();
       if (!this.isCrossfading) this.onEnded?.();
     });
@@ -1685,6 +1704,10 @@ export class AudioEngine {
   }
 
   get paused() {
+    if (this.companionAudio) {
+      return this.audio.paused && this.companionAudio.paused;
+    }
+
     return this.audio.paused;
   }
 

@@ -14,7 +14,8 @@ const storageMocks = vi.hoisted(() => ({
 
 const supabaseMocks = vi.hoisted(() => {
   const order = vi.fn(async () => ({ data: [], error: null }));
-  const select = vi.fn(() => ({ order }));
+  const eq = vi.fn(() => ({ order }));
+  const select = vi.fn(() => ({ eq }));
   const subscribe = vi.fn(() => ({ unsubscribe: vi.fn() }));
   const on = vi.fn(() => ({ subscribe }));
   const channel = vi.fn(() => ({ on }));
@@ -22,6 +23,7 @@ const supabaseMocks = vi.hoisted(() => {
 
   return {
     order,
+    eq,
     select,
     subscribe,
     on,
@@ -69,6 +71,7 @@ describe("FavoriteArtistsContext", () => {
     storageMocks.getItem.mockReset();
     storageMocks.setItem.mockReset();
     supabaseMocks.order.mockClear();
+    supabaseMocks.eq.mockClear();
     supabaseMocks.select.mockClear();
     supabaseMocks.subscribe.mockClear();
     supabaseMocks.on.mockClear();

@@ -54,18 +54,20 @@ export function usePlayHistoryRecorder() {
 
   const flushActiveTrack = useCallback(() => {
     const track = activeTrackRef.current;
-    if (!track || !user) return;
+    if (!track) return;
 
     syncAccumulatedListening(Date.now());
 
     const listenedSeconds = Math.round(accumulatedSecondsRef.current);
     if (listenedSeconds < MIN_LISTENED_SECONDS) return;
 
-    void recordPlay(track, listenedSeconds, {
-      scrobblePercent: normalizedScrobblePercent,
-      contextType: "player",
-      contextId: "main",
-    });
+    if (user) {
+      void recordPlay(track, listenedSeconds, {
+        scrobblePercent: normalizedScrobblePercent,
+        contextType: "player",
+        contextId: "main",
+      });
+    }
 
     const scrobbleKey = `${track.id}:${listenedSeconds}:${normalizedScrobblePercent}`;
     if (lastScrobbledTrackKeyRef.current === scrobbleKey) return;

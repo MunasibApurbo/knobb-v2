@@ -19,6 +19,11 @@ const toggleShuffle = vi.fn();
 const toggleRepeat = vi.fn();
 const toggleFullScreen = vi.fn();
 let mockTitleLineMode: "single" | "double" = "single";
+let mockQualityBadgeVisibility: "show" | "hide" = "show";
+let mockSeekbarStyle: "visualizer" | "capsule" = "visualizer";
+let mockTimelineCurrentTime = 24;
+let mockTimelineDuration = 180;
+let mockTimelinePendingSeekTime: number | null = null;
 
 vi.mock("framer-motion", async () => {
   const React = await import("react");
@@ -141,6 +146,8 @@ vi.mock("@/contexts/SettingsContext", () => ({
     playerButtonsLayout: "centered",
     titleLineMode: mockTitleLineMode,
     explicitBadgeVisibility: "show",
+    qualityBadgeVisibility: mockQualityBadgeVisibility,
+    seekbarStyle: mockSeekbarStyle,
   }),
 }));
 
@@ -201,8 +208,9 @@ vi.mock("@/contexts/PlayerContext", () => ({
     toggleFullScreen,
   }),
   usePlayerTimeline: () => ({
-    currentTime: 24,
-    duration: 180,
+    currentTime: mockTimelineCurrentTime,
+    duration: mockTimelineDuration,
+    pendingSeekTime: mockTimelinePendingSeekTime,
   }),
 }));
 
@@ -226,6 +234,11 @@ describe("BottomPlayer", () => {
     toggleRepeat.mockReset();
     toggleFullScreen.mockReset();
     mockTitleLineMode = "single";
+    mockQualityBadgeVisibility = "show";
+    mockSeekbarStyle = "visualizer";
+    mockTimelineCurrentTime = 24;
+    mockTimelineDuration = 180;
+    mockTimelinePendingSeekTime = null;
   });
 
   it("renders the inline player settings control", async () => {
@@ -394,6 +407,49 @@ describe("BottomPlayer", () => {
 
     expect(seek).toHaveBeenCalledTimes(1);
     expect(seek).toHaveBeenCalledWith(135);
+  });
+
+  it("keeps the shell progress synced to the latest playback timeline", () => {
+    const { container, rerender } = render(<BottomPlayer />);
+    const shell = container.querySelector(".bottom-player-shell") as HTMLElement;
+
+    expect(shell.style.getPropertyValue("--player-progress")).toBe("13.333333333333334%");
+
+    mockTimelineCurrentTime = 90;
+    rerender(<BottomPlayer />);
+
+    expect(shell.style.getPropertyValue("--player-progress")).toBe("50%");
+  });
+
+  it("prefers pending seek time so the bottom progress stays aligned while scrubbing", () => {
+    const { container, rerender } = render(<BottomPlayer />);
+    const shell = container.querySelector(".bottom-player-shell") as HTMLElement;
+
+    mockTimelinePendingSeekTime = 135;
+    rerender(<BottomPlayer />);
+
+    expect(shell.style.getPropertyValue("--player-progress")).toBe("75%");
+  });
+
+  it("shows the quality badge when the setting is enabled", () => {
+    render(<BottomPlayer />);
+
+    expect(screen.getByText("Lossless")).toBeInTheDocument();
+  });
+
+  it("hides the quality badge when the setting is disabled", () => {
+    mockQualityBadgeVisibility = "hide";
+
+    render(<BottomPlayer />);
+
+    expect(screen.queryByText("Lossless")).not.toBeInTheDocument();
+  });
+
+  it("uses the capsule seekbar when the setting is enabled", () => {
+    mockSeekbarStyle = "capsule";
+    const { container } = render(<BottomPlayer />);
+
+    expect(container.querySelector(".bottom-player-seek-row-capsule")).toBeInTheDocument();
   });
 
   it("trims low-priority chrome in snapped windows", () => {

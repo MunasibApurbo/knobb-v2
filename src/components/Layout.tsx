@@ -165,9 +165,9 @@ function getDesktopAppUiScale(
   // Full-window laptop-class desktops should not feel materially "cheaper"
   // than the reference display just because they have fewer pixels to spare.
   const comfortFloor = clampNumber(
-    Math.min(safeViewportWidth / 1680, safeViewportHeight / 940),
-    0.62,
-    0.88,
+    Math.min(safeViewportWidth / 1720, safeViewportHeight / 960),
+    0.6,
+    0.86,
   );
 
   return clampNumber(Math.max(rawScale, comfortFloor), MIN_APP_UI_SCALE, MAX_APP_UI_SCALE);
@@ -204,6 +204,7 @@ export function Layout({ children }: React.PropsWithChildren) {
   const rightPanelExpandedSizeRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollContentRef = useRef<HTMLElement>(null);
+  const bottomPlayerDockRef = useRef<HTMLDivElement>(null);
   const hasRestoredRouteRef = useRef(false);
   const shellDragActiveRef = useRef(false);
   const [viewportWidth, setViewportWidth] = useState(() =>
@@ -215,6 +216,7 @@ export function Layout({ children }: React.PropsWithChildren) {
   const [screenWidth, setScreenWidth] = useState(getScreenWidth);
   const [screenHeight, setScreenHeight] = useState(getScreenHeight);
   const [shouldRenderFullScreenPlayer, setShouldRenderFullScreenPlayer] = useState(isFullScreen);
+  const [desktopPlayerDockHeight, setDesktopPlayerDockHeight] = useState<number | null>(null);
   const panelSizeFromPx = useCallback(
     (px: number) => (px / Math.max(viewportWidth, 1)) * 100,
     [viewportWidth],
@@ -258,32 +260,32 @@ export function Layout({ children }: React.PropsWithChildren) {
   const isCompactDesktop = isNarrowHoverDesktopWindow
     ? viewportWidth < 760 || viewportHeight < 720
     : shellWidthMode === "full"
-      ? desktopClassWidth < 1220 || desktopClassHeight < 700
+      ? desktopClassWidth < 1440 || desktopClassHeight < 760
     : normalizedViewportWidth < 1500 || isShortDesktop || isHalfWidthShell;
   const isDenseDesktop = isNarrowHoverDesktopWindow
     ? viewportWidth < 700 || viewportHeight < 660
     : shellWidthMode === "full"
-      ? desktopClassWidth < 1120 || desktopClassHeight < 660
+      ? desktopClassWidth < 1240 || desktopClassHeight < 700
     : normalizedViewportWidth < 1440 || normalizedViewportHeight < 900 || isHalfWidthShell;
   const isTightDesktop = isNarrowHoverDesktopWindow
     ? viewportWidth < 640 || viewportHeight < 620
     : shellWidthMode === "full"
-      ? desktopClassWidth < 1180 || desktopClassHeight < 680
+      ? desktopClassWidth < 1400 || desktopClassHeight < 740
     : normalizedViewportWidth < 1420 || normalizedViewportHeight < 920 || isHalfWidthShell;
   const isCompressedDesktop = isNarrowHoverDesktopWindow
     ? viewportWidth < 580 || viewportHeight < 560 || lowEndDevice
     : shellWidthMode === "full"
-      ? desktopClassWidth < 1040 || desktopClassHeight < 620 || lowEndDevice
+      ? desktopClassWidth < 1180 || desktopClassHeight < 660 || lowEndDevice
     : normalizedViewportWidth < 1360 || isVeryShortDesktop || lowEndDevice || isQuarterWidthShell;
   const shouldUseCompactSidebarState = isNarrowHoverDesktopWindow
     ? viewportWidth < 640 || lowEndDevice
     : shellWidthMode === "full"
-      ? desktopClassWidth < 1120 || lowEndDevice
+      ? false
     : normalizedViewportWidth < 1240 || lowEndDevice || isHalfWidthShell;
   const forceCollapsedSidebar = isNarrowHoverDesktopWindow
     ? viewportWidth < 560 || lowEndDevice
     : shellWidthMode === "full"
-      ? desktopClassWidth < 1020 || lowEndDevice
+      ? false
     : normalizedViewportWidth < 1180 || lowEndDevice || isQuarterWidthShell;
   const showDesktopSidebar = showSidebar;
   const activePlayerTrack = hasPlaybackStarted ? currentTrack : null;
@@ -418,6 +420,40 @@ export function Layout({ children }: React.PropsWithChildren) {
       if (frameId) window.cancelAnimationFrame(frameId);
     };
   }, []);
+
+  useEffect(() => {
+    if (!activePlayerTrack) {
+      setDesktopPlayerDockHeight(null);
+      return;
+    }
+
+    const dock = bottomPlayerDockRef.current;
+    if (!dock) return;
+
+    const updateDockHeight = () => {
+      const nextHeight = Math.round(dock.getBoundingClientRect().height);
+      if (nextHeight <= 0) return;
+
+      setDesktopPlayerDockHeight((previousHeight) => {
+        if (previousHeight !== null && Math.abs(previousHeight - nextHeight) < 1) {
+          return previousHeight;
+        }
+
+        return nextHeight;
+      });
+    };
+
+    updateDockHeight();
+
+    if (typeof ResizeObserver === "undefined") return;
+
+    const resizeObserver = new ResizeObserver(() => {
+      updateDockHeight();
+    });
+
+    resizeObserver.observe(dock);
+    return () => resizeObserver.disconnect();
+  }, [activePlayerTrack, shellWidthMode, appUiScale, isCompressedDesktop, isDenseDesktop, isCompactDesktop]);
 
   useEffect(() => {
     const shouldCollapse = libraryOpenState === "collapsed";
@@ -682,6 +718,9 @@ export function Layout({ children }: React.PropsWithChildren) {
     "--app-ui-scale": appUiScale.toFixed(4),
     "--app-reference-width": `${APP_REFERENCE_WIDTH_PX}px`,
     "--app-reference-height": `${APP_REFERENCE_HEIGHT_PX}px`,
+    ...(desktopPlayerDockHeight && desktopPlayerDockHeight > 0
+      ? { "--desktop-player-dock-height": `${desktopPlayerDockHeight}px` }
+      : {}),
   } as CSSProperties;
 
   return (
@@ -744,6 +783,7 @@ export function Layout({ children }: React.PropsWithChildren) {
 
               {activePlayerTrack ? (
                 <div
+                  ref={bottomPlayerDockRef}
                   className="fixed inset-x-0 bottom-0 z-30"
                   data-testid="bottom-player-dock"
                 >

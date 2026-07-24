@@ -52,7 +52,10 @@ function RightPanelArtwork({
   const [hasMountedYoutubeEmbedFrame, setHasMountedYoutubeEmbedFrame] = useState(false);
   const aspectRatio = useMemo(() => videoElementAspectRatio || getVideoFrameAspectRatio(videoFramePreference), [videoElementAspectRatio, videoFramePreference]);
   const artworkUrl = getTrackArtworkUrl(track);
-  const showsYoutubeEmbedSurface = playbackMode === "youtube-embed" && hasYoutubeEmbedSource(track);
+  const showsYoutubeEmbedSurface =
+    track.isVideo === true
+    && playbackMode === "youtube-embed"
+    && hasYoutubeEmbedSource(track);
   const showsVideoSurface = track.isVideo === true || showsYoutubeEmbedSurface;
 
   useEffect(() => {

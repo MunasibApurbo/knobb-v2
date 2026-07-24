@@ -54,7 +54,7 @@ describe("TrackEmbedPage", () => {
 
   function renderPage(initialEntry = "/embed/track/tidal-123") {
     return render(
-      <MemoryRouter initialEntries={[initialEntry]}>
+      <MemoryRouter initialEntries={[initialEntry]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route path="/embed/track/:trackId" element={<TrackEmbedPage />} />
         </Routes>

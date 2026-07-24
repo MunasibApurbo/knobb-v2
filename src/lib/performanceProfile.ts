@@ -103,10 +103,6 @@ function readStrongDesktopEffectsState() {
   return hasStrongMemory && hasStrongCpu;
 }
 
-export function readStrongDesktopEffectsPreference() {
-  return readStrongDesktopEffectsState();
-}
-
 type SnapshotListener = () => void;
 
 type SharedSnapshotStore<T> = {
@@ -245,7 +241,8 @@ export function scheduleBackgroundTask(task: () => void, timeout = 1200) {
     return () => window.cancelIdleCallback(idleId);
   }
 
-  const timeoutId = window.setTimeout(task, Math.min(timeout, 800));
+  const delay = Number.isFinite(timeout) ? Math.max(0, timeout) : 0;
+  const timeoutId = window.setTimeout(task, delay);
   return () => window.clearTimeout(timeoutId);
 }
 

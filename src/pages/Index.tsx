@@ -114,7 +114,7 @@ function SectionHeader({
 
 
 const HOME_HERO_CTA_CLASS =
-  "menu-sweep-hover website-form-control w-full h-14 border-white/10 bg-white/[0.03] px-4 text-sm font-semibold tracking-[-0.01em] text-foreground hover:bg-white/[0.05] hover:text-black focus-visible:text-black sm:px-5 sm:text-base md:px-6";
+  "menu-sweep-hover website-form-control w-full h-12 border-white/10 bg-white/[0.03] px-4 text-sm font-semibold tracking-[-0.01em] text-foreground hover:bg-white/[0.05] hover:text-black focus-visible:text-black sm:px-5 sm:text-base 2xl:h-14 2xl:px-6";
 
 function isVisibleShelfItemPriority(
   carousel: CarouselApi,
@@ -235,12 +235,12 @@ const Index = () => {
             className="home-hero-ambient pointer-events-none absolute inset-0"
             style={{ opacity: 0.88, transform: "scale(1)" }}
           />
-          <div className="relative flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
+          <div className="relative flex flex-col gap-5 2xl:flex-row 2xl:items-end 2xl:justify-between">
             <div className="max-w-2xl min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
                 {user ? "For You" : "Guest Mode"}
               </p>
-              <h1 className="mt-3 max-w-none text-[clamp(2rem,8.4vw,3.9rem)] font-black leading-[0.94] tracking-[-0.05em] text-white sm:max-w-[13ch] md:max-w-none md:text-5xl md:leading-[0.95]">
+              <h1 className="mt-3 max-w-none text-[clamp(1.9rem,6vw,3.25rem)] font-black leading-[0.94] tracking-[-0.05em] text-white sm:max-w-[13ch] md:max-w-none md:text-[clamp(2.4rem,4vw,4rem)] md:leading-[0.95] 2xl:text-[clamp(2.65rem,3.7vw,4.15rem)]">
                 {user
                   ? "Fresh picks, recent plays, and artists worth revisiting."
                   : "Browse the catalog now. Sign in when you want Knobb to remember it."}
@@ -251,7 +251,7 @@ const Index = () => {
                   : "You can explore releases, search artists, and play tracks without an account. Sign in when you want liked songs, playlists, library edits, and listening history to sync across sessions."}
               </p>
             </div>
-            <div className="grid w-full gap-3 sm:grid-cols-2 xl:min-w-[22rem] xl:w-auto">
+            <div className="grid w-full gap-3 sm:grid-cols-2 2xl:min-w-[22rem] 2xl:w-auto">
               {user ? (
                 <>
                   <div className="w-full">

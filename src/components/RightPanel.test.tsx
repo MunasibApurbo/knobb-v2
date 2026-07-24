@@ -323,7 +323,7 @@ describe("RightPanel", () => {
     expect(rightPanelTestState.embedReturnToGlobalHost).toHaveBeenCalledTimes(1);
   });
 
-  it("shows the YouTube embed surface for published-host YT tracks even when the track is not flagged as a native video", async () => {
+  it("keeps audio-only YouTube tracks on artwork in the right panel to avoid disrupting playback", () => {
     rightPanelTestState.playbackMode = "youtube-embed";
     rightPanelTestState.currentTrack = {
       ...rightPanelTestState.currentTrack,
@@ -333,15 +333,10 @@ describe("RightPanel", () => {
       sourceId: "yt-audio-1",
       isVideo: false,
     };
-    rightPanelTestState.embedIsAttachedToHost.mockReturnValue(true);
-
     const { container } = render(<RightPanel />);
 
-    await waitFor(() => {
-      expect(rightPanelTestState.embedAttachHost).toHaveBeenCalledTimes(1);
-    });
-
-    expect(container.querySelector(".right-panel-artwork")).not.toHaveClass("aspect-square");
+    expect(rightPanelTestState.embedAttachHost).not.toHaveBeenCalled();
+    expect(container.querySelector(".right-panel-artwork")).toHaveClass("aspect-square");
     expect(rightPanelTestState.attachMediaElementToHost).not.toHaveBeenCalled();
   });
 

@@ -5,7 +5,6 @@ This checklist reflects the current app architecture:
 - direct upstream-compatible instance access for music content
 - Supabase for auth and app data
 - Netlify-style static deployment for the frontend
-- Electron packaging for macOS and Windows desktop releases
 
 ## Core Launch Requirements
 
@@ -16,16 +15,6 @@ This checklist reflects the current app architecture:
 - production env vars are set:
   - `VITE_SUPABASE_URL`
   - `VITE_SUPABASE_PUBLISHABLE_KEY`
-
-### Desktop
-
-- `npm run desktop:package:mac` passes on a macOS machine
-- Windows GitHub Actions runner can build `npm run desktop:package:win`
-- `package.json` version matches the pushed `v*` git tag used for release publishing
-- the packaged app opens `/app` directly instead of the marketing landing page
-- macOS signing/notarization secrets are configured before claiming signed public macOS releases
-- Windows signing certificate is configured if SmartScreen reputation/signing is required immediately
-- GitHub Releases are enabled for this repo so `electron-updater` can fetch `latest.yml`
 
 ### Supabase
 
@@ -93,13 +82,6 @@ This launch tier assumes the app is live and usable, but promotion stays limited
   - no startup crash in browser console
   - no missing env/runtime error in the deployed app
   - `/.netlify/functions/unreleased-proxy` works if unreleased features are exposed in this launch
-7. Validate desktop release sanity:
-  - packaged app boots into `/app`
-  - tray show/hide still works
-  - Discord bridge config folder/file actions still work
-  - Windows release uploads `latest.yml` and installer assets
-  - a previously installed Windows build detects the newer tagged release
-
 ## Minimum Production Expectations
 
 - first meaningful UI should not block on all recommendation sections

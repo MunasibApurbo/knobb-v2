@@ -1,6 +1,8 @@
 import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
 import { readStartupPerformanceBudget } from "@/lib/performanceProfile";
 import { preloadHrefRoute } from "@/lib/routePreload";
+import { CONTACT_PATH, PUBLIC_HOME_PATH } from "@/lib/routes";
 
 function getPreloadAnchor(target: EventTarget | null) {
   if (!(target instanceof Element)) {
@@ -20,6 +22,8 @@ function getPreloadAnchor(target: EventTarget | null) {
 }
 
 export function NavigationIntentPreloader() {
+  const location = useLocation();
+
   useEffect(() => {
     if (typeof document === "undefined") {
       return;
@@ -27,6 +31,9 @@ export function NavigationIntentPreloader() {
 
     const startupBudget = readStartupPerformanceBudget();
     const hoverPreloadedAnchors = new WeakSet<HTMLAnchorElement>();
+    const allowHoverIntentPreload =
+      location.pathname !== PUBLIC_HOME_PATH &&
+      location.pathname !== CONTACT_PATH;
 
     const handleIntent = (event: Event) => {
       const anchor = getPreloadAnchor(event.target);
@@ -35,6 +42,10 @@ export function NavigationIntentPreloader() {
       }
 
       if (event.type === "mouseover") {
+        if (!allowHoverIntentPreload) {
+          return;
+        }
+
         if (!startupBudget.canPreloadLikelyRoutes || hoverPreloadedAnchors.has(anchor)) {
           return;
         }
@@ -51,15 +62,19 @@ export function NavigationIntentPreloader() {
     };
 
     document.addEventListener("focusin", handleIntent, { capture: true });
-    document.addEventListener("mouseover", handleIntent, { capture: true, passive: true });
+    if (allowHoverIntentPreload) {
+      document.addEventListener("mouseover", handleIntent, { capture: true, passive: true });
+    }
     document.addEventListener("pointerdown", handleIntent, { capture: true, passive: true });
 
     return () => {
       document.removeEventListener("focusin", handleIntent, true);
-      document.removeEventListener("mouseover", handleIntent, true);
+      if (allowHoverIntentPreload) {
+        document.removeEventListener("mouseover", handleIntent, true);
+      }
       document.removeEventListener("pointerdown", handleIntent, true);
     };
-  }, []);
+  }, [location.pathname]);
 
   return null;
 }

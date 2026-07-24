@@ -1,7 +1,6 @@
 import {
   type CSSProperties,
   type FocusEvent,
-  type ForwardedRef,
   forwardRef,
   memo,
   type PointerEvent,
@@ -18,20 +17,10 @@ type MediaCardShellProps = {
   children: ReactNode;
   onClick: () => void;
   className?: string;
-  disableDepthMotion?: boolean;
   hoverProfile?: "auto" | "static" | "lite" | "balanced" | "premium";
 } & Omit<HTMLMotionProps<"div">, "onClick" | "children" | "className">;
 
 const HOVER_ACTIVE_ATTRIBUTE = "data-hover-card-active";
-
-function assignRef<T>(ref: ForwardedRef<T>, value: T | null) {
-  if (!ref) return;
-  if (typeof ref === "function") {
-    ref(value);
-    return;
-  }
-  ref.current = value;
-}
 
 function getHoverContainer(node: HTMLElement | null) {
   return node?.closest<HTMLElement>(".hover-desaturate-page") ?? null;
@@ -46,7 +35,6 @@ export const MediaCardShell = memo(forwardRef<HTMLDivElement, MediaCardShellProp
   children,
   onClick,
   className = "",
-  disableDepthMotion = false,
   hoverProfile = "auto",
   onBlur,
   onFocus,
@@ -77,7 +65,6 @@ export const MediaCardShell = memo(forwardRef<HTMLDivElement, MediaCardShellProp
     return "balanced";
   }, [cardHoverProfile, hoverProfile, lowEndDevice, motionEnabled, strongDesktopEffects]);
   const tapAnimation = motionEnabled && resolvedHoverProfile !== "static" ? { scale: 0.985 } : undefined;
-  void disableDepthMotion;
   const motionDivProps = {
     variants: cardVariants,
     className: `${MEDIA_CARD_SHELL_CLASS} ${className}`,
