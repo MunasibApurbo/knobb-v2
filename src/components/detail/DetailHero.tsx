@@ -1,4 +1,4 @@
-import type { DragEvent, ReactNode } from "react";
+import { DragEvent, ReactNode, useState } from "react";
 import { motion } from "framer-motion";
 
 import {
@@ -15,6 +15,7 @@ import {
   type PlaylistDragPayload,
 } from "@/lib/playlist/playlistDrag";
 import { cn } from "@/lib/utils/utils";
+import { DetailHeroVideo } from "./DetailHeroVideo";
 
 interface DetailHeroProps {
   accentColor?: string;
@@ -32,6 +33,7 @@ interface DetailHeroProps {
   title: ReactNode;
   titleLayoutId?: string;
   titleClassName?: string;
+  videoTrackId?: number | string;
 }
 
 export function DetailHero({
@@ -49,7 +51,9 @@ export function DetailHero({
   title,
   titleLayoutId,
   titleClassName,
+  videoTrackId,
 }: DetailHeroProps) {
+  const [hasVideoFrame, setHasVideoFrame] = useState(false);
   const internalScrollY = useMainScrollY(true, 24);
   const resolvedScrollY = scrollY || internalScrollY;
   const { scrollScale, scrollBlur, scrollOpacity } = getHeroScrollStyles(resolvedScrollY);
@@ -57,9 +61,13 @@ export function DetailHero({
   const hasArtworkSource = safeArtworkUrl !== "/placeholder.svg";
   const hasRichBackground = backgroundVariant === "rich";
   const showArtworkTreatment = hasRichBackground && hasArtworkSource;
-  const heroBackground = hasRichBackground ? getHeroSurfaceBackground(accentColor) : "#000";
-  const heroOverlayBackground = showArtworkTreatment ? getHeroSplitOverlayBackground(accentColor) : null;
-  const heroAuraBackground = showArtworkTreatment ? getHeroAuraBackground(accentColor) : null;
+  const heroBackground = hasRichBackground && !videoTrackId ? getHeroSurfaceBackground(accentColor) : "#000";
+  const heroOverlayBackground = showArtworkTreatment
+    ? (videoTrackId
+        ? "linear-gradient(to right, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.35) 100%)"
+        : getHeroSplitOverlayBackground(accentColor))
+    : null;
+  const heroAuraBackground = showArtworkTreatment && !videoTrackId ? getHeroAuraBackground(accentColor) : null;
   const canDragArtwork = !!dragPayload && dragPayload.tracks.length > 0;
   const backdropTranslateY = Math.min(resolvedScrollY * 0.08, 22);
   const backdropScale = 1.14 + (scrollScale - 1) * 0.55;
@@ -116,16 +124,22 @@ export function DetailHero({
           alt=""
           className="absolute inset-0 h-full w-full object-cover mix-blend-overlay will-change-[transform,filter,opacity]"
           style={{
-            opacity: Math.max(0.52 - resolvedScrollY * 0.00032, 0.34),
+            opacity: hasVideoFrame ? 0 : Math.max(0.52 - resolvedScrollY * 0.00032, 0.34),
             transform: `translate3d(0, ${backdropTranslateY * -0.4}px, 0) scale(${backdropScale})`,
             filter: `blur(${scrollBlur}px) saturate(${1 + Math.min(scrollBlur / 80, 0.16)})`,
             transition: "transform 180ms cubic-bezier(0.22, 1, 0.36, 1), filter 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease",
           }}
         />
       ) : null}
+      {showArtworkTreatment && videoTrackId ? (
+        <DetailHeroVideo
+          videoId={videoTrackId}
+          onReady={() => setHasVideoFrame(true)}
+        />
+      ) : null}
 
       <div className="relative z-[2] flex h-full items-end">
-        {showArtworkTreatment ? (
+        {showArtworkTreatment && !videoTrackId ? (
           wrapArtwork(
             <div
               className={cn(
@@ -160,10 +174,10 @@ export function DetailHero({
         <div
           className={cn(
             "detail-hero-content relative z-10 flex w-full min-w-0 flex-col justify-end px-4 pb-5 pt-6 sm:px-5 md:px-8 md:pb-8 md:pt-10 lg:px-10",
-            showArtworkTreatment ? "md:w-[58%]" : "md:w-full",
+            showArtworkTreatment && !videoTrackId ? "md:w-[58%]" : "md:w-full",
           )}
         >
-          {showArtworkTreatment ? (
+          {showArtworkTreatment && !videoTrackId ? (
             wrapArtwork(
               <div
                 className={cn(

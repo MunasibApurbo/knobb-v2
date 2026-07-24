@@ -11,6 +11,10 @@ const musicCoreMocks = vi.hoisted(() => ({
   getArtistTopTracks: vi.fn(),
   getQobuzAlbumDetails: vi.fn(),
   getQobuzTrackStream: vi.fn(async () => null),
+  getQobuzTrackStreamById: vi.fn(async () => null),
+  getQobuzArtistDetails: vi.fn(async () => null),
+  getQobuzPlaylistDetails: vi.fn(async () => null),
+  getQobuzPlaylistTracks: vi.fn(async () => null),
   getTrack: vi.fn(),
   getTrackMetadata: vi.fn(),
   getVideo: vi.fn(),
@@ -41,7 +45,7 @@ import {
   searchTracks,
 } from "@/lib/api/musicApi";
 
-describe("musicApi Monochrome catalog + binimum HiFi playback behavior", () => {
+describe("musicApi Qobuz catalog + HiFi playback behavior", () => {
   beforeEach(() => {
     Object.defineProperty(URL, "createObjectURL", {
       configurable: true,
@@ -70,31 +74,20 @@ describe("musicApi Monochrome catalog + binimum HiFi playback behavior", () => {
     musicCoreMocks.getQobuzAlbumDetails.mockReset();
     musicCoreMocks.getQobuzTrackStream.mockReset();
     musicCoreMocks.getQobuzTrackStream.mockResolvedValue(null);
+    musicCoreMocks.getQobuzTrackStreamById.mockReset();
+    musicCoreMocks.getQobuzTrackStreamById.mockResolvedValue(null);
+    musicCoreMocks.getQobuzArtistDetails.mockReset();
+    musicCoreMocks.getQobuzPlaylistDetails.mockReset();
+    musicCoreMocks.getQobuzPlaylistTracks.mockReset();
     musicCoreMocks.getTrack.mockReset();
-    musicCoreMocks.getTrack.mockResolvedValue({
-      info: {
-        manifest: btoa(JSON.stringify({ url: "https://example.com/fallback.m3u8" })),
-        manifestMimeType: "application/vnd.apple.mpegurl",
-      },
-      originalTrackUrl: "https://example.com/fallback.flac",
-      track: {
-        audioQuality: "LOSSLESS",
-      },
-    });
     musicCoreMocks.getTrackMetadata.mockReset();
-    musicCoreMocks.getTrackMetadata.mockResolvedValue(null);
     musicCoreMocks.getVideo.mockReset();
     musicCoreMocks.invalidateTrackStream.mockReset();
     musicCoreMocks.searchAlbums.mockReset();
-    musicCoreMocks.searchAlbums.mockResolvedValue({ items: [], limit: 0, offset: 0, totalNumberOfItems: 0 });
     musicCoreMocks.searchArtists.mockReset();
-    musicCoreMocks.searchArtists.mockResolvedValue({ items: [], limit: 0, offset: 0, totalNumberOfItems: 0 });
     musicCoreMocks.searchPlaylists.mockReset();
-    musicCoreMocks.searchPlaylists.mockResolvedValue({ items: [], limit: 0, offset: 0, totalNumberOfItems: 0 });
     musicCoreMocks.searchTracks.mockReset();
-    musicCoreMocks.searchTracks.mockResolvedValue({ items: [], limit: 0, offset: 0, totalNumberOfItems: 0 });
     musicCoreMocks.searchVideos.mockReset();
-    musicCoreMocks.searchVideos.mockResolvedValue({ items: [], limit: 0, offset: 0, totalNumberOfItems: 0 });
     musicCoreMocks.searchQobuzCatalog.mockReset();
     musicCoreMocks.searchQobuzCatalog.mockResolvedValue({
       data: {
@@ -125,21 +118,16 @@ describe("musicApi Monochrome catalog + binimum HiFi playback behavior", () => {
   });
 
   it("returns the default HiFi playback source when available", async () => {
-    musicCoreMocks.getTrack.mockResolvedValue({
-      info: {
-        manifest: btoa(JSON.stringify({ url: "https://example.com/hifi-direct.flac" })),
-        manifestMimeType: "audio/flac",
-      },
-      originalTrackUrl: "https://example.com/hifi-direct.flac",
-      track: {
-        audioQuality: "LOSSLESS",
-      },
+    musicCoreMocks.getQobuzTrackStreamById.mockResolvedValue({
+      url: "https://example.com/hifi-direct.flac",
+      quality: "LOSSLESS",
+      audioQualityLabel: "FLAC 16-bit / 44.1 kHz",
+      availableAudioQualityLabels: ["FLAC 16-bit / 44.1 kHz"],
     });
 
     const source = await getPlaybackSource(456, "HIGH");
 
-    expect(musicCoreMocks.getTrack).toHaveBeenCalledWith(456, "HIGH");
-    expect(musicCoreMocks.getQobuzTrackStream).not.toHaveBeenCalled();
+    expect(musicCoreMocks.getQobuzTrackStreamById).toHaveBeenCalledWith("456", "HIGH");
     expect(source).toEqual(expect.objectContaining({
       type: "direct",
       url: "https://example.com/hifi-direct.flac",
@@ -149,21 +137,16 @@ describe("musicApi Monochrome catalog + binimum HiFi playback behavior", () => {
   it("ignores a legacy Qobuz-first preference and uses the binimum HiFi API", async () => {
     safeStorageSetItem("tidal-playback-provider-default-v2", "true");
     safeStorageSetItem("tidal-playback-provider", "qobuz-first");
-    musicCoreMocks.getTrack.mockResolvedValue({
-      info: {
-        manifest: btoa(JSON.stringify({ url: "https://example.com/hifi-direct.flac" })),
-        manifestMimeType: "audio/flac",
-      },
-      originalTrackUrl: "https://example.com/hifi-direct.flac",
-      track: {
-        audioQuality: "LOSSLESS",
-      },
+    musicCoreMocks.getQobuzTrackStreamById.mockResolvedValue({
+      url: "https://example.com/hifi-direct.flac",
+      quality: "LOSSLESS",
+      audioQualityLabel: "FLAC 16-bit / 44.1 kHz",
+      availableAudioQualityLabels: ["FLAC 16-bit / 44.1 kHz"],
     });
 
     const source = await getPlaybackSource(456, "HIGH");
 
-    expect(musicCoreMocks.getTrack).toHaveBeenCalledWith(456, "HIGH");
-    expect(musicCoreMocks.getQobuzTrackStream).not.toHaveBeenCalled();
+    expect(musicCoreMocks.getQobuzTrackStreamById).toHaveBeenCalledWith("456", "HIGH");
     expect(source).toEqual(expect.objectContaining({
       type: "direct",
       url: "https://example.com/hifi-direct.flac",
@@ -172,35 +155,8 @@ describe("musicApi Monochrome catalog + binimum HiFi playback behavior", () => {
 
   it("returns resolved quality from the binimum HiFi API", async () => {
     safeStorageSetItem("tidal-playback-provider", "hifi-first");
-    musicCoreMocks.getTrack.mockResolvedValue({
-      info: {
-        manifest: btoa(JSON.stringify({ url: "https://example.com/hifi-direct.flac" })),
-        manifestMimeType: "audio/flac",
-      },
-      originalTrackUrl: "https://example.com/hifi-direct.flac",
-      track: {
-        audioQuality: "LOSSLESS",
-      },
-    });
-
-    const resolution = await getPlaybackSourceWithQuality(456, "LOSSLESS");
-
-    expect(musicCoreMocks.getTrack).toHaveBeenCalledWith(456, "LOSSLESS");
-    expect(musicCoreMocks.getQobuzTrackStream).not.toHaveBeenCalled();
-    expect(resolution).toEqual({
-      capability: "LOSSLESS",
-      quality: "LOSSLESS",
-      source: {
-        type: "direct",
-        url: "https://example.com/hifi-direct.flac",
-      },
-    });
-  });
-
-  it("falls back to the configured Qobuz stream when the HiFi stream resolver fails", async () => {
-    musicCoreMocks.getTrack.mockRejectedValue(new Error("All available TIDAL streaming instances failed"));
-    musicCoreMocks.getQobuzTrackStream.mockResolvedValue({
-      url: "https://example.com/qobuz.flac",
+    musicCoreMocks.getQobuzTrackStreamById.mockResolvedValue({
+      url: "https://example.com/hifi-direct.flac",
       quality: "LOSSLESS",
       audioQualityLabel: "FLAC 16-bit / 44.1 kHz",
       availableAudioQualityLabels: ["FLAC 16-bit / 44.1 kHz"],
@@ -208,8 +164,7 @@ describe("musicApi Monochrome catalog + binimum HiFi playback behavior", () => {
 
     const resolution = await getPlaybackSourceWithQuality(456, "LOSSLESS");
 
-    expect(musicCoreMocks.getTrack).toHaveBeenCalledWith(456, "LOSSLESS");
-    expect(musicCoreMocks.getQobuzTrackStream).toHaveBeenCalledWith(456, "LOSSLESS");
+    expect(musicCoreMocks.getQobuzTrackStreamById).toHaveBeenCalledWith("456", "LOSSLESS");
     expect(resolution).toEqual({
       capability: "LOSSLESS",
       quality: "LOSSLESS",
@@ -217,148 +172,176 @@ describe("musicApi Monochrome catalog + binimum HiFi playback behavior", () => {
         availableAudioQualityLabels: ["FLAC 16-bit / 44.1 kHz"],
         audioQualityLabel: "FLAC 16-bit / 44.1 kHz",
         type: "direct",
-        url: "https://example.com/qobuz.flac",
+        url: "https://example.com/hifi-direct.flac",
       },
     });
   });
 
-  it("uses the Monochrome/TIDAL catalog for track search", async () => {
-    musicCoreMocks.searchTracks.mockResolvedValue({
-      items: [
-        {
-          id: 456,
-          title: "Catalog Song",
-          duration: 245,
-          isrc: "TIDAL123",
-          audioQuality: "LOSSLESS",
-          artist: { id: 123, name: "Catalog Artist", picture: "artist-picture-id" },
-          artists: [{ id: 123, name: "Catalog Artist", picture: "artist-picture-id", type: "MAIN" }],
-          album: {
-            id: 789,
-            title: "Catalog Album",
-            cover: "album-cover-id",
-            numberOfTracks: 1,
-            artist: { id: 123, name: "Catalog Artist" },
-          },
+  it("falls back to the configured Qobuz stream when the HiFi stream resolver fails", async () => {
+    musicCoreMocks.getQobuzTrackStreamById
+      .mockRejectedValueOnce(new Error("Lossless stream failed"))
+      .mockResolvedValueOnce({
+        url: "https://example.com/qobuz-high.mp3",
+        quality: "HIGH",
+        audioQualityLabel: "MP3 320kbps",
+        availableAudioQualityLabels: ["MP3 320kbps"],
+      });
+
+    const resolution = await getPlaybackSourceWithQuality(456, "AUTO");
+
+    expect(musicCoreMocks.getQobuzTrackStreamById).toHaveBeenNthCalledWith(1, "456", "LOSSLESS");
+    expect(musicCoreMocks.getQobuzTrackStreamById).toHaveBeenNthCalledWith(2, "456", "HIGH");
+    expect(resolution).toEqual({
+      capability: "HIGH",
+      quality: "HIGH",
+      source: {
+        availableAudioQualityLabels: ["MP3 320kbps"],
+        audioQualityLabel: "MP3 320kbps",
+        type: "direct",
+        url: "https://example.com/qobuz-high.mp3",
+      },
+    });
+  });
+
+  it("uses the Qobuz catalog for track search", async () => {
+    musicCoreMocks.searchQobuzCatalog.mockResolvedValue({
+      data: {
+        tracks: {
+          items: [
+            {
+              id: 456,
+              title: "Catalog Song",
+              duration: 245,
+              isrc: "QOBUZ123",
+              maximum_bit_depth: 16,
+              artist: { id: 123, name: "Catalog Artist" },
+              album: {
+                id: 789,
+                title: "Catalog Album",
+                cover: "album-cover-id",
+              },
+            },
+          ],
         },
-      ],
-      limit: 10,
-      offset: 0,
-      totalNumberOfItems: 1,
+      },
     });
 
     const tracks = await searchTracks("catalog song", 10);
 
-    expect(musicCoreMocks.searchTracks).toHaveBeenCalledWith("catalog song", 10);
+    expect(musicCoreMocks.searchQobuzCatalog).toHaveBeenCalledWith("catalog song");
     expect(tracks).toHaveLength(1);
     expect(tracks[0]).toMatchObject({
       id: 456,
       title: "Catalog Song",
       artist: { id: 123, name: "Catalog Artist" },
-      album: { id: 789, title: "Catalog Album", cover: "album-cover-id" },
-      audioQuality: "LOSSLESS",
+      album: { id: 789, title: "Catalog Album" },
     });
   });
 
-  it("returns actual catalog albums from the Monochrome/TIDAL search path", async () => {
-    musicCoreMocks.searchAlbums.mockResolvedValue({
-      items: [
-        {
-          id: 330950164,
-          title: "Golaper Naam",
-          cover: "golaper-naam-cover-id",
-          releaseDate: "2025-03-18",
-          numberOfTracks: 10,
-          type: "ALBUM",
-          artist: { id: 395087, name: "Meghdol" },
+  it("returns actual catalog albums from the Qobuz search path", async () => {
+    musicCoreMocks.searchQobuzCatalog.mockResolvedValue({
+      data: {
+        albums: {
+          items: [
+            {
+              id: 330950164,
+              title: "Golaper Naam",
+              cover: "https://example.com/images/golaper-naam-cover-id.jpg",
+              released_at: 1742256000,
+              tracks_count: 10,
+              product_type: "ALBUM",
+              artist: { id: 395087, name: "Meghdol" },
+            },
+          ],
         },
-      ],
-      limit: 10,
-      offset: 0,
-      totalNumberOfItems: 1,
+      },
     });
 
     const albums = await searchAlbums("meghdol", 10);
 
-    expect(musicCoreMocks.searchAlbums).toHaveBeenCalledWith("meghdol", 10);
+    expect(musicCoreMocks.searchQobuzCatalog).toHaveBeenCalledWith("meghdol");
     expect(albums).toEqual([
       expect.objectContaining({
         id: 330950164,
         title: "Golaper Naam",
-        cover: "golaper-naam-cover-id",
+        cover: expect.stringContaining("golaper-naam-cover-id"),
         releaseDate: "2025-03-18",
       }),
     ]);
   });
 
-  it("keeps artist album shelves populated from the Monochrome/TIDAL artist page", async () => {
-    musicCoreMocks.getArtist.mockResolvedValue({
-      id: 55,
-      name: "Selena Gomez",
-      picture: "selena-picture-id",
-      albums: [
-        {
-          id: 101,
-          title: "Rare",
-          cover: "rare-cover-id",
-          numberOfTracks: 13,
-          type: "ALBUM",
-          artist: { id: 55, name: "Selena Gomez" },
-        },
-      ],
-      eps: [
-        {
-          id: 202,
-          title: "Bad Liar",
-          cover: "bad-liar-cover-id",
-          numberOfTracks: 1,
-          type: "SINGLE",
-          artist: { id: 55, name: "Selena Gomez" },
-        },
-      ],
-      tracks: [],
-      videos: [],
+  it("keeps artist album shelves populated from the Qobuz artist page", async () => {
+    musicCoreMocks.getQobuzArtistDetails.mockResolvedValue({
+      data: {
+        id: 55,
+        name: "Selena Gomez",
+        releases: [
+          {
+            type: "album",
+            items: [
+              {
+                id: 101,
+                title: "Rare",
+                cover: "https://example.com/images/rare-cover-id.jpg",
+                tracks_count: 13,
+                product_type: "ALBUM",
+                artist: { id: 55, name: "Selena Gomez" },
+              },
+            ],
+          },
+          {
+            type: "single",
+            items: [
+              {
+                id: 202,
+                title: "Bad Liar",
+                cover: "https://example.com/images/bad-liar-cover-id.jpg",
+                tracks_count: 1,
+                product_type: "SINGLE",
+                artist: { id: 55, name: "Selena Gomez" },
+              },
+            ],
+          },
+        ],
+      },
     });
 
     const albums = await getArtistAlbums(55);
 
-    expect(musicCoreMocks.getArtist).toHaveBeenCalledWith(55);
+    expect(musicCoreMocks.getQobuzArtistDetails).toHaveBeenCalledWith(55);
     expect(albums).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           id: 101,
           title: "Rare",
-          cover: "rare-cover-id",
+          cover: expect.stringContaining("rare-cover-id"),
         }),
         expect.objectContaining({
           id: 202,
           title: "Bad Liar",
-          cover: "bad-liar-cover-id",
+          cover: expect.stringContaining("bad-liar-cover-id"),
         }),
       ]),
     );
   });
 
   it("keeps exact binimum HiFi API urls simple like the older playback flow", async () => {
-    musicCoreMocks.getTrack.mockResolvedValue({
-      info: {
-        manifest: btoa(JSON.stringify({ url: "https://example.com/hifi-hires.flac" })),
-        manifestMimeType: "audio/flac",
-      },
-      originalTrackUrl: "https://example.com/hifi-hires.flac",
-      track: {
-        audioQuality: "HI_RES_LOSSLESS",
-      },
+    musicCoreMocks.getQobuzTrackStreamById.mockResolvedValue({
+      url: "https://example.com/hifi-hires.flac",
+      quality: "HI_RES_LOSSLESS",
+      audioQualityLabel: "FLAC 24-bit / 96 kHz",
+      availableAudioQualityLabels: ["FLAC 24-bit / 96 kHz"],
     });
 
     const resolution = await getPlaybackSourceWithQuality(456, "MAX");
 
-    expect(musicCoreMocks.getTrack).toHaveBeenCalledWith(456, "HI_RES_LOSSLESS");
-    expect(musicCoreMocks.getQobuzTrackStream).not.toHaveBeenCalled();
+    expect(musicCoreMocks.getQobuzTrackStreamById).toHaveBeenCalledWith("456", "HI_RES_LOSSLESS");
     expect(resolution).toEqual({
       capability: "MAX",
       quality: "MAX",
       source: {
+        availableAudioQualityLabels: ["FLAC 24-bit / 96 kHz"],
+        audioQualityLabel: "FLAC 24-bit / 96 kHz",
         type: "direct",
         url: "https://example.com/hifi-hires.flac",
       },
@@ -397,12 +380,18 @@ describe("musicApi Monochrome catalog + binimum HiFi playback behavior", () => {
   });
 
   it("rethrows the last binimum HiFi API resolution error", async () => {
-    musicCoreMocks.getTrack.mockRejectedValue(new Error("direct catalog lookup failed"));
+    musicCoreMocks.getQobuzTrackStreamById.mockRejectedValue(new Error("direct catalog lookup failed"));
 
     await expect(getPlaybackSourceWithQuality(456, "HIGH")).rejects.toThrow("direct catalog lookup failed");
   });
 
-  it("returns null when neither the direct TIDAL metadata nor the catalog metadata can find a track", async () => {
+  it("returns null when Qobuz catalog cannot find a track", async () => {
+    musicCoreMocks.searchQobuzCatalog.mockResolvedValue({
+      data: {
+        tracks: { items: [] },
+      },
+    });
+
     const track = await getTrackInfo(162539696);
 
     expect(track).toBeNull();

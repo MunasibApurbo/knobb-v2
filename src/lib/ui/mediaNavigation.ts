@@ -126,7 +126,7 @@ export function buildAlbumPath({
         ? `ytm-${albumId}`
         : source === "qobuz"
           ? `qobuz-${albumId}`
-        : `qobuz-${albumId}`;
+        : `tidal-${albumId}`;
 
   const query = params.toString();
   return `/album/${normalizedAlbumId}${query ? `?${query}` : ""}`;
@@ -141,7 +141,7 @@ export function buildTrackAlbumPath(
     albumId: track.albumId,
     title: track.album,
     artistName: track.artist,
-    source: track.source === "youtube-music" ? "youtube-music" : track.source === "qobuz" ? "qobuz" : "qobuz",
+    source: track.source === "youtube-music" ? "youtube-music" : track.source === "qobuz" ? "qobuz" : "tidal",
   });
 }
 

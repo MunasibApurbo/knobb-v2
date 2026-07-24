@@ -39,18 +39,18 @@ const AUDIO_QUALITY_LABELS: Record<AppLanguage, Record<AudioQuality, string>> = 
 
 const SOURCE_AWARE_OPTION_LABELS: Partial<Record<AudioQualitySource, Partial<Record<AudioQuality, string>>>> = {
   tidal: {
-    AUTO: "Auto",
-    LOW: "96 kbps",
-    HIGH: "320 kbps",
-    LOSSLESS: "Lossless",
-    MAX: "Max",
+    AUTO: "Auto (Adaptive)",
+    LOW: "AAC 96kbps",
+    HIGH: "AAC 320kbps",
+    LOSSLESS: "Lossless (16-bit)",
+    MAX: "Hi-Res Lossless (24-bit)",
   },
   qobuz: {
-    AUTO: "Auto",
-    LOW: "96 kbps",
-    HIGH: "320 kbps",
-    LOSSLESS: "Lossless",
-    MAX: "Max",
+    AUTO: "Auto (Adaptive)",
+    LOW: "AAC 96kbps",
+    HIGH: "AAC 320kbps",
+    LOSSLESS: "Lossless (16-bit)",
+    MAX: "Hi-Res Lossless (24-bit)",
   },
 };
 
@@ -81,17 +81,17 @@ const SOURCE_AWARE_TAGS: Partial<Record<AudioQualitySource, Partial<Record<Audio
   },
   tidal: {
     AUTO: "Adaptive quality",
-    LOW: "Data Saver • AAC",
-    HIGH: "High Quality • AAC",
-    LOSSLESS: "CD Quality • 16-bit FLAC",
-    MAX: "Studio Quality • 24-bit FLAC",
+    LOW: "Low",
+    HIGH: "High",
+    LOSSLESS: "CD-quality FLAC",
+    MAX: "Hi-res FLAC",
   },
   qobuz: {
     AUTO: "Adaptive quality",
-    LOW: "Data Saver • AAC",
-    HIGH: "High Quality • AAC",
-    LOSSLESS: "CD Quality • 16-bit FLAC",
-    MAX: "Studio Quality • 24-bit FLAC",
+    LOW: "Low",
+    HIGH: "High",
+    LOSSLESS: "CD-quality FLAC",
+    MAX: "Hi-res FLAC",
   },
 };
 
@@ -197,6 +197,14 @@ export function getSupportedAudioQualities(source: AudioQualitySource | null | u
   return ["LOW", "MEDIUM", "HIGH"];
 }
 
+function getDisplayAudioQualitiesForSource(source: AudioQualitySource | null | undefined): readonly FixedAudioQuality[] {
+  if (source === "tidal" || source === "qobuz") {
+    return ["MAX", "LOSSLESS", "HIGH", "LOW"];
+  }
+
+  return getSupportedAudioQualities(source);
+}
+
 function getAutomaticAudioQualityForSource(source: AudioQualitySource | null | undefined): FixedAudioQuality {
   if (source === "tidal" || source === "qobuz") {
     return "LOSSLESS";
@@ -270,7 +278,7 @@ export function getAudioQualityOptionsForSource(
 ) {
   return [
     getAudioQualityOption("AUTO", language, source),
-    ...getSupportedAudioQualities(source).map((value) => getAudioQualityOption(value, language, source)),
+    ...getDisplayAudioQualitiesForSource(source).map((value) => getAudioQualityOption(value, language, source)),
   ];
 }
 
@@ -315,10 +323,11 @@ export function getAudioQualityOptionsForTrack(
     : supported[supported.length - 1];
   const maxIndex = supported.indexOf(maxSupportedQuality);
   const limited = maxIndex >= 0 ? supported.slice(0, maxIndex + 1) : supported;
+  const displayOrder = getDisplayAudioQualitiesForSource(source).filter((value) => limited.includes(value));
 
   return [
     getAudioQualityOption("AUTO", language, source),
-    ...limited.map((value) => getAudioQualityOption(value, language, source)),
+    ...displayOrder.map((value) => getAudioQualityOption(value, language, source)),
   ];
 }
 

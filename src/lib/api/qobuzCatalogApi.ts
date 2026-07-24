@@ -1,4 +1,10 @@
 import { musicCore } from "@/lib/api/musicCore";
+import {
+  mapAlbum as mapSourceAlbum,
+  mapArtist as mapSourceArtist,
+  mapPlaylist as mapSourcePlaylist,
+  mapTrack as mapSourceTrack,
+} from "@/lib/api/musicApiTransforms";
 import type {
   AlbumResult,
   PlaylistResult,
@@ -56,6 +62,15 @@ const QOBUZ_DISCOVERY_QUERIES = [
   "electronic essentials",
   "hip hop essentials",
 ] as const;
+const QOBUZ_CATALOG_OUTAGE_RETRY_MS = 120_000;
+
+let qobuzCatalogUnavailableUntil = 0;
+
+type CatalogFallbackSource = "tidal" | "qobuz";
+
+type SourcedTidalArtist = TidalArtist & { source?: CatalogFallbackSource };
+type SourcedTidalAlbum = TidalAlbum & { source?: CatalogFallbackSource };
+type SourcedTidalPlaylist = TidalPlaylist & { source?: CatalogFallbackSource };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -532,6 +547,69 @@ function mapQobuzTrack(value: unknown): TidalTrack | null {
   return track;
 }
 
+function withCatalogSource<T extends object>(item: T, source: CatalogFallbackSource): T & { source: CatalogFallbackSource } {
+  return {
+    ...item,
+    source,
+  };
+}
+
+async function getMonochromeSearchFallback(query: string) {
+  const [tracksResult, artistsResult, albumsResult, playlistsResult] = await Promise.allSettled([
+    musicCore.searchTracks(query, 30),
+    musicCore.searchArtists(query, 20),
+    musicCore.searchAlbums(query, 20),
+    musicCore.searchPlaylists(query, 12),
+  ]);
+
+  const tracks = tracksResult.status === "fulfilled"
+    ? tracksResult.value.items
+        .map((track) => mapSourceTrack(track))
+        .filter((track): track is TidalTrack => Boolean(track))
+        .map((track) => {
+          const sourcedTrack = withCatalogSource({
+            ...track,
+            sourceId: track.sourceId || String(track.id),
+          }, "tidal");
+          trackCache.set(sourcedTrack.id, sourcedTrack);
+          if (sourcedTrack.artist?.id && sourcedTrack.artist.name) {
+            artistNameCache.set(sourcedTrack.artist.id, sourcedTrack.artist.name);
+          }
+          return sourcedTrack;
+        })
+    : [];
+  const artists = artistsResult.status === "fulfilled"
+    ? artistsResult.value.items
+        .map((artist) => mapSourceArtist(artist))
+        .filter((artist): artist is TidalArtist => Boolean(artist))
+        .map((artist) => {
+          const sourcedArtist = withCatalogSource(artist, "tidal");
+          artistCache.set(sourcedArtist.id, sourcedArtist);
+          artistNameCache.set(sourcedArtist.id, sourcedArtist.name);
+          return sourcedArtist;
+        })
+    : [];
+  const albums = albumsResult.status === "fulfilled"
+    ? albumsResult.value.items
+        .map((album) => mapSourceAlbum(album))
+        .filter((album): album is TidalAlbum => Boolean(album))
+        .map((album) => withCatalogSource(album, "tidal"))
+    : [];
+  const playlists = playlistsResult.status === "fulfilled"
+    ? playlistsResult.value.items
+        .map((playlist) => mapSourcePlaylist(playlist))
+        .filter((playlist): playlist is TidalPlaylist => Boolean(playlist))
+        .map((playlist) => withCatalogSource(playlist, "tidal"))
+    : [];
+
+  return {
+    albums,
+    artists,
+    playlists,
+    tracks,
+  };
+}
+
 function cacheAlbumTracks(albumId: number | string, tracks: TidalTrack[]) {
   albumTrackCache.set(albumId, tracks);
   for (const track of tracks) {
@@ -673,7 +751,19 @@ function getSearchItems<T>(payload: QobuzSearchPayload, key: "tracks" | "albums"
 }
 
 export async function searchQobuzCatalog(query: string) {
-  const payload = await musicCore.searchQobuzCatalog(query) as QobuzSearchPayload;
+  if (Date.now() < qobuzCatalogUnavailableUntil) {
+    return getMonochromeSearchFallback(query);
+  }
+
+  let payload: QobuzSearchPayload;
+
+  try {
+    payload = await musicCore.searchQobuzCatalog(query) as QobuzSearchPayload;
+  } catch {
+    qobuzCatalogUnavailableUntil = Date.now() + QOBUZ_CATALOG_OUTAGE_RETRY_MS;
+    return getMonochromeSearchFallback(query);
+  }
+  qobuzCatalogUnavailableUntil = 0;
 
   return {
     artists: getSearchItems(payload, "artists", mapQobuzArtist),
@@ -773,11 +863,14 @@ export function qobuzTrackToAppTrack(track: TidalTrack): Track {
   const album = track.album;
   const coverUrl = album?.cover || "/placeholder.svg";
   const releaseYear = album?.releaseDate ? Number(album.releaseDate.slice(0, 4)) || 0 : 0;
+  const source = track.source === "tidal" || track.source === "hifi" ? "tidal" : "qobuz";
+  const idPrefix = source === "tidal" ? "tidal" : "qobuz";
 
   return {
-    id: `qobuz-${track.id}`,
-    source: "qobuz",
-    sourceId: String(track.id),
+    id: `${idPrefix}-${track.id}`,
+    source,
+    sourceId: track.sourceId || String(track.id),
+    tidalId: source === "tidal" ? track.id : undefined,
     albumId: album?.id,
     artistId: track.artist?.id,
     artists: track.artists?.map((artist) => ({ id: artist.id, name: artist.name })),

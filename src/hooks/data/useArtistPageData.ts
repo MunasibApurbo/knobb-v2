@@ -6,9 +6,12 @@ import {
 import {
   filterAudioTracks,
   getTidalImageUrl,
+  getArtistVideos,
+  tidalTrackToAppTrack,
   TidalAlbum,
   TidalArtist,
   TidalTrack,
+  getVideoPlaybackSource,
 } from "@/lib/api/musicApi";
 import {
   getQobuzArtistById,
@@ -141,8 +144,23 @@ function getArtistPageRequestKey({ artistName, id }: UseArtistPageDataOptions) {
 }
 
 function parseArtistId(id?: string) {
-  const parsed = Number.parseInt((id || "").replace(/^(qobuz-|tidal-)/, ""), 10);
+  const parsed = Number.parseInt((id || "").replace(/^(qobuz-|tidal-|ytm-)/, ""), 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function getArtistIdSource(id?: string) {
+  if (!id) return null;
+  if (id.startsWith("qobuz-")) return "qobuz";
+  if (id.startsWith("tidal-")) return "tidal";
+  if (id.startsWith("ytm-")) return "youtube-music";
+  return null;
+}
+
+function shouldUseDirectQobuzArtistLookup(id: string | undefined, artistName: string) {
+  const source = getArtistIdSource(id);
+  if (source === "qobuz") return true;
+  if (source === "tidal" || source === "youtube-music") return false;
+  return !artistName.trim();
 }
 
 function buildFallbackArtist(track: TidalTrack): TidalArtist {
@@ -205,6 +223,24 @@ function dedupeTidalTracks(tracks: TidalTrack[]) {
   return deduped;
 }
 
+function dedupeTidalAlbums(albums: TidalAlbum[]) {
+  const seen = new Set<number | string>();
+  const deduped: TidalAlbum[] = [];
+
+  for (const album of albums) {
+    const key = album.sourceId || album.id;
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(album);
+  }
+
+  return deduped;
+}
+
+function getArtistResultSource(artist: TidalArtist | null | undefined) {
+  return (artist as { source?: string } | null | undefined)?.source;
+}
+
 async function loadArtistCatalogTracks(found: TidalArtist) {
   const releases = await getQobuzArtistAlbums(found.id).catch(() => [] as TidalAlbum[]);
   if (releases.length === 0) {
@@ -255,15 +291,19 @@ async function resolveArtist({
   directArtistPromise: Promise<TidalArtist | null>;
 }) {
   const normalizedArtistName = artistName.trim().toLowerCase();
-  let found = await directArtistPromise;
+  let found: TidalArtist | null = null;
 
-  if (!found && artistName) {
+  if (artistName) {
     const artists = await searchQobuzArtists(artistName, 12);
     found =
       artists.find((candidate) => candidate.name.trim().toLowerCase() === normalizedArtistName) ||
       artists.find((candidate) => candidate.id === artistId) ||
       artists[0] ||
       null;
+  }
+
+  if (!found) {
+    found = await directArtistPromise;
   }
 
   if (!found && artistName) {
@@ -296,7 +336,7 @@ const LOCAL_STORAGE_ARTIST_CACHE_KEY = "knobb:artist_cache:v2";
 const MAX_LOCAL_STORAGE_ARTISTS = 20;
 
 function loadArtistPageCache() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || !window.localStorage || typeof window.localStorage.getItem !== "function") return;
   try {
     const raw = window.localStorage.getItem(LOCAL_STORAGE_ARTIST_CACHE_KEY);
     if (raw) {
@@ -313,7 +353,7 @@ function loadArtistPageCache() {
 }
 
 function persistArtistPageCache() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || !window.localStorage || typeof window.localStorage.setItem !== "function") return;
   try {
     const entries = Array.from(artistPageCache.entries()).slice(-MAX_LOCAL_STORAGE_ARTISTS);
     window.localStorage.setItem(LOCAL_STORAGE_ARTIST_CACHE_KEY, JSON.stringify(entries));
@@ -432,7 +472,7 @@ export function useArtistPageData({ artistName, includeRadio = true, id }: UseAr
         const searchFallbackTracksPromise = artistName
           ? searchQobuzTracks(artistName, 50).catch(() => [] as TidalTrack[])
           : Promise.resolve([] as TidalTrack[]);
-        const directArtistPromise = artistId
+        const directArtistPromise = artistId && shouldUseDirectQobuzArtistLookup(id, artistName)
           ? getQobuzArtistById(artistId).catch(() => null)
           : Promise.resolve<TidalArtist | null>(null);
 
@@ -449,6 +489,7 @@ export function useArtistPageData({ artistName, includeRadio = true, id }: UseAr
           setRadioLoading(false);
           return;
         }
+        const foundSource = getArtistResultSource(found);
 
         // 1. Instantly set artist identity & bio to render Hero header immediately!
         setArtist(found);
@@ -456,20 +497,28 @@ export function useArtistPageData({ artistName, includeRadio = true, id }: UseAr
         setLoading(false);
 
         // Fetch direct popular tracks, fallback from search if empty
-        const tracksPromise = getQobuzArtistPopularTracks(found.id, 25)
-          .catch(() => [] as TidalTrack[])
-          .then((directTracks) => {
-            if (directTracks.length > 0) return directTracks;
-            return searchFallbackTracksPromise.then((fallbackTracks) =>
-              fallbackTracks
-                .filter((track) =>
-                  track.artist?.id === found.id ||
-                  track.artists?.some((artist) => artist.id === found.id),
-                )
-                .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
-                .slice(0, 25),
-            );
-          });
+        const tracksPromise = foundSource === "tidal"
+          ? searchFallbackTracksPromise.then((fallbackTracks) =>
+              getCandidateArtistTracks({
+                artistId: found.id,
+                artistName: found.name,
+                tracks: fallbackTracks,
+              }),
+            )
+          : getQobuzArtistPopularTracks(found.id, 25)
+              .catch(() => [] as TidalTrack[])
+              .then((directTracks) => {
+                if (directTracks.length > 0) return directTracks;
+                return searchFallbackTracksPromise.then((fallbackTracks) =>
+                  fallbackTracks
+                    .filter((track) =>
+                      track.artist?.id === found.id ||
+                      track.artists?.some((artist) => artist.id === found.id),
+                    )
+                    .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
+                    .slice(0, 25),
+                );
+              });
 
         const tracks = await tracksPromise;
         if (cancelled) return;
@@ -482,7 +531,19 @@ export function useArtistPageData({ artistName, includeRadio = true, id }: UseAr
 
         // 3. Initiate secondary parallel lookups & apply state progressively!
         const archivesPromise = fetchArtistGridArtistsForArtist(found.name || artistName).catch(() => [] as ArtistGridArtist[]);
-        const albumsPromise = getQobuzArtistAlbums(found.id).catch(() => [] as TidalAlbum[]);
+        const albumsPromise = foundSource === "tidal"
+          ? searchFallbackTracksPromise.then((fallbackTracks) =>
+              dedupeTidalAlbums(
+                getCandidateArtistTracks({
+                  artistId: found.id,
+                  artistName: found.name,
+                  tracks: fallbackTracks,
+                })
+                  .map((track) => track.album)
+                  .filter((album): album is TidalAlbum => Boolean(album?.id)),
+              ),
+            )
+          : getQobuzArtistAlbums(found.id).catch(() => [] as TidalAlbum[]);
         const relatedPromise = getQobuzRelatedArtists(found.id, RELATED_ARTIST_LIMIT).catch(() => [] as TidalArtist[]);
         const radioPromise = includeRadio
           ? loadAndCacheArtistRadioTracks({
@@ -491,6 +552,23 @@ export function useArtistPageData({ artistName, includeRadio = true, id }: UseAr
               loadSeedTracks: async () => tracks,
             }).catch(() => [] as Track[])
           : Promise.resolve([] as Track[]);
+        const videosPromise = getArtistVideos(found.name, 10)
+          .then((tidalVideos) => {
+            const mapped = tidalVideos
+              .map((video) => tidalTrackToAppTrack(video))
+              .filter((track) => track.isVideo === true);
+            
+            if (mapped.length > 0) {
+              const firstVideoId = typeof mapped[0].id === 'string'
+                ? Number(mapped[0].id.replace(/^(tidal-|qobuz-|ytm-)/, ""))
+                : mapped[0].id;
+              if (!Number.isNaN(firstVideoId) && firstVideoId > 0) {
+                getVideoPlaybackSource(firstVideoId).catch(() => undefined);
+              }
+            }
+            return mapped;
+          })
+          .catch(() => [] as Track[]);
 
         void archivesPromise.then((archives) => {
           if (cancelled) return;
@@ -558,9 +636,14 @@ export function useArtistPageData({ artistName, includeRadio = true, id }: UseAr
           setRadioLoading(false);
         });
 
+        void videosPromise.then((vids) => {
+          if (cancelled) return;
+          setArtistVideos(vids);
+        });
+
         // 4. Once ALL parallel promises resolve, cache the consolidated snapshot!
-        void Promise.all([archivesPromise, albumsPromise, relatedPromise, radioPromise]).then(
-          ([archives, allAlbumsList, similarArtists, appRadioTracks]) => {
+        void Promise.all([archivesPromise, albumsPromise, relatedPromise, radioPromise, videosPromise]).then(
+          ([archives, allAlbumsList, similarArtists, appRadioTracks, appVideos]) => {
             if (cancelled) return;
 
             const { albums: mainAlbums, singlesAndEps: releaseSinglesAndEps } = partitionArtistReleases(
@@ -610,7 +693,7 @@ export function useArtistPageData({ artistName, includeRadio = true, id }: UseAr
               albums: mainAlbums,
               artist: found,
               artistGridArchives: archives,
-              artistVideos: [],
+              artistVideos: appVideos,
               bio: found.bio || "",
               radioTracks: appRadioTracks,
               relatedArtists: resolvedRelatedArtists,
@@ -678,7 +761,7 @@ export async function preloadArtistData(artistName: string, id?: string) {
     const searchFallbackTracksPromise = artistName
       ? searchQobuzTracks(artistName, 50).catch(() => [] as TidalTrack[])
       : Promise.resolve([] as TidalTrack[]);
-    const directArtistPromise = artistId
+    const directArtistPromise = artistId && shouldUseDirectQobuzArtistLookup(id, artistName)
       ? getQobuzArtistById(artistId).catch(() => null)
       : Promise.resolve<TidalArtist | null>(null);
 
@@ -693,30 +776,71 @@ export async function preloadArtistData(artistName: string, id?: string) {
       return;
     }
 
-    const tracks = await getQobuzArtistPopularTracks(found.id, 25)
-      .catch(() => [] as TidalTrack[])
-      .then((directTracks) => {
-        if (directTracks.length > 0) return directTracks;
-        return searchFallbackTracksPromise.then((fallbackTracks) =>
-          fallbackTracks
-            .filter((track) =>
-              track.artist?.id === found.id ||
-              track.artists?.some((artist) => artist.id === found.id),
-            )
-            .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
-            .slice(0, 25),
-        );
-      });
+    const foundSource = getArtistResultSource(found);
+    const tracks = foundSource === "tidal"
+      ? await searchFallbackTracksPromise.then((fallbackTracks) =>
+          getCandidateArtistTracks({
+            artistId: found.id,
+            artistName: found.name,
+            tracks: fallbackTracks,
+          }),
+        )
+      : await getQobuzArtistPopularTracks(found.id, 25)
+          .catch(() => [] as TidalTrack[])
+          .then((directTracks) => {
+            if (directTracks.length > 0) return directTracks;
+            return searchFallbackTracksPromise.then((fallbackTracks) =>
+              fallbackTracks
+                .filter((track) =>
+                  track.artist?.id === found.id ||
+                  track.artists?.some((artist) => artist.id === found.id),
+                )
+                .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
+                .slice(0, 25),
+            );
+          });
 
     const appTracks = filterAudioTracks(tracks.map((track) => qobuzTrackToAppTrack(track)));
 
+    const videosPromise = getArtistVideos(found.name, 10)
+      .then((tidalVideos) => {
+        const mapped = tidalVideos
+          .map((video) => tidalTrackToAppTrack(video))
+          .filter((track) => track.isVideo === true);
+        
+        if (mapped.length > 0) {
+          const firstVideoId = typeof mapped[0].id === 'string'
+            ? Number(mapped[0].id.replace(/^(tidal-|qobuz-|ytm-)/, ""))
+            : mapped[0].id;
+          if (!Number.isNaN(firstVideoId) && firstVideoId > 0) {
+            getVideoPlaybackSource(firstVideoId).catch(() => undefined);
+          }
+        }
+        return mapped;
+      })
+      .catch(() => [] as Track[]);
+
     const archivesPromise = fetchArtistGridArtistsForArtist(found.name || artistName).catch(() => [] as ArtistGridArtist[]);
+    const albumsPromise = foundSource === "tidal"
+      ? searchFallbackTracksPromise.then((fallbackTracks) =>
+          dedupeTidalAlbums(
+            getCandidateArtistTracks({
+              artistId: found.id,
+              artistName: found.name,
+              tracks: fallbackTracks,
+            })
+              .map((track) => track.album)
+              .filter((album): album is TidalAlbum => Boolean(album?.id)),
+          ),
+        )
+      : getQobuzArtistAlbums(found.id).catch(() => [] as TidalAlbum[]);
     const secondaryPromise = Promise.all([
-      getQobuzArtistAlbums(found.id).catch(() => [] as TidalAlbum[]),
+      albumsPromise,
       getQobuzRelatedArtists(found.id, RELATED_ARTIST_LIMIT).catch(() => [] as TidalArtist[]),
+      videosPromise,
     ]);
 
-    const [archives, [allAlbumsList, similarArtists]] = await Promise.all([
+    const [archives, [allAlbumsList, similarArtists, appVideos]] = await Promise.all([
       archivesPromise,
       secondaryPromise,
     ]);
@@ -773,7 +897,7 @@ export async function preloadArtistData(artistName: string, id?: string) {
       albums: mainAlbums,
       artist: found,
       artistGridArchives: archives,
-      artistVideos: [],
+      artistVideos: appVideos,
       bio: found.bio || "",
       radioTracks: appRadioTracks,
       relatedArtists: resolvedRelatedArtists,

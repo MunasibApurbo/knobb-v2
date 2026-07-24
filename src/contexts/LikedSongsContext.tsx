@@ -25,6 +25,20 @@ const getTrackKey = (track: Track) => {
   return buildTrackKey(track);
 };
 
+function getTrackKeyFromId(trackId: string) {
+  const cleanId = String(trackId).trim();
+  if (cleanId.startsWith("tidal-")) {
+    return `qobuz:${cleanId.replace(/^tidal-/, "").replace(/-\d+$/, "")}`;
+  }
+  if (cleanId.startsWith("qobuz-")) {
+    return `qobuz:${cleanId.replace(/^qobuz-/, "").replace(/-\d+$/, "")}`;
+  }
+  if (cleanId.startsWith("ytm-")) {
+    return `youtube-music:${cleanId.replace(/^ytm-/, "")}`;
+  }
+  return `id:${cleanId.toLowerCase()}`;
+}
+
 const dedupeTracks = (tracks: Track[]) => {
   const seen = new Set<string>();
   const deduped: Track[] = [];
@@ -177,9 +191,14 @@ export function LikedSongsProvider({ children }: { children: React.ReactNode }) 
     [likedSongs],
   );
 
+  const likedTrackKeysSet = useMemo(
+    () => new Set(likedSongs.map((track) => getTrackKey(track))),
+    [likedSongs],
+  );
+
   const isLiked = useCallback(
-    (trackId: string) => likedTrackIdSet.has(String(trackId)),
-    [likedTrackIdSet]
+    (trackId: string) => likedTrackIdSet.has(String(trackId)) || likedTrackKeysSet.has(getTrackKeyFromId(trackId)),
+    [likedTrackIdSet, likedTrackKeysSet]
   );
 
   const addLikedSong = useCallback(

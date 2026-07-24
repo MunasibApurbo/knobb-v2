@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const musicCoreMocks = vi.hoisted(() => ({
   getQobuzAlbumDetails: vi.fn(),
   getQobuzArtistDetails: vi.fn(),
+  searchAlbums: vi.fn(),
+  searchArtists: vi.fn(),
+  searchPlaylists: vi.fn(),
   searchQobuzCatalog: vi.fn(),
+  searchTracks: vi.fn(),
 }));
 
 vi.mock("@/lib/api/musicCore", () => ({
@@ -12,16 +16,26 @@ vi.mock("@/lib/api/musicCore", () => ({
 
 import {
   getQobuzAlbumWithTracks,
+  qobuzTrackToAppTrack,
   searchQobuzAlbums,
   searchQobuzArtists,
   searchQobuzPlaylists,
+  searchQobuzTracks,
 } from "@/lib/api/qobuzCatalogApi";
 
 describe("qobuzCatalogApi artwork and album lookup", () => {
   beforeEach(() => {
     musicCoreMocks.getQobuzAlbumDetails.mockReset();
     musicCoreMocks.getQobuzArtistDetails.mockReset();
+    musicCoreMocks.searchAlbums.mockReset();
+    musicCoreMocks.searchArtists.mockReset();
+    musicCoreMocks.searchPlaylists.mockReset();
     musicCoreMocks.searchQobuzCatalog.mockReset();
+    musicCoreMocks.searchTracks.mockReset();
+    musicCoreMocks.searchTracks.mockResolvedValue({ items: [] });
+    musicCoreMocks.searchArtists.mockResolvedValue({ items: [] });
+    musicCoreMocks.searchAlbums.mockResolvedValue({ items: [] });
+    musicCoreMocks.searchPlaylists.mockResolvedValue({ items: [] });
   });
 
   it("uses the largest Qobuz artist profile image instead of the small picture field", async () => {
@@ -135,5 +149,51 @@ describe("qobuzCatalogApi artwork and album lookup", () => {
     expect(musicCoreMocks.getQobuzAlbumDetails).toHaveBeenCalledWith("0886443927087");
     expect(result.album?.title).toBe("Random Access Memories");
     expect(result.tracks).toHaveLength(1);
+  });
+
+  it("falls back to Monochrome search when Qobuz catalog search is unavailable", async () => {
+    musicCoreMocks.searchQobuzCatalog.mockRejectedValue(new Error("Qobuz unavailable"));
+    musicCoreMocks.searchArtists.mockResolvedValue({
+      items: [
+        {
+          id: 5597142,
+          name: "Bebe Rexha",
+          picture: "https://resources.tidal.com/images/example.jpg",
+          popularity: 100,
+          url: "",
+        },
+      ],
+    });
+    musicCoreMocks.searchTracks.mockResolvedValue({
+      items: [
+        {
+          id: 123,
+          title: "I'm Good (Blue)",
+          duration: 175,
+          artist: { id: 5597142, name: "Bebe Rexha", picture: null },
+          artists: [{ id: 5597142, name: "Bebe Rexha", type: "MAIN" }],
+          album: {
+            id: 456,
+            title: "I'm Good (Blue)",
+            cover: "cover-id",
+            vibrantColor: null,
+          },
+          audioQuality: "LOSSLESS",
+          replayGain: 0,
+          peak: 1,
+        },
+      ],
+    });
+
+    const artists = await searchQobuzArtists("Bebe Rexha", 1);
+    const tracks = await searchQobuzTracks("Bebe Rexha", 1);
+    const appTrack = qobuzTrackToAppTrack(tracks[0]);
+
+    expect(artists[0]?.name).toBe("Bebe Rexha");
+    expect((artists[0] as { source?: string }).source).toBe("tidal");
+    expect(tracks[0]?.source).toBe("tidal");
+    expect(appTrack.id).toBe("tidal-123");
+    expect(appTrack.source).toBe("tidal");
+    expect(appTrack.tidalId).toBe(123);
   });
 });

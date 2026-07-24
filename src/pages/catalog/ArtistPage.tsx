@@ -380,6 +380,7 @@ export default function ArtistPage() {
     albums,
     artist,
     artistGridArchives = [],
+    artistVideos = [],
     bio,
     loading,
     relatedArtists,
@@ -664,8 +665,8 @@ export default function ArtistPage() {
           )}
           body={showSkeleton ? (
             <div className="flex flex-col gap-2 max-w-lg mt-2">
-              <div className="w-[85%] h-3.5 rounded bg-white/[0.05] animate-pulse" />
-              <div className="w-[60%] h-3.5 rounded bg-white/[0.04] animate-pulse" />
+               <div className="w-[85%] h-3.5 rounded bg-white/[0.05] animate-pulse" />
+               <div className="w-[60%] h-3.5 rounded bg-white/[0.04] animate-pulse" />
             </div>
           ) : heroBody}
           dragPayload={topTracks.length > 0 ? {
@@ -682,6 +683,7 @@ export default function ArtistPage() {
             </div>
           ) : heroMeta}
           title={displayArtist.name}
+          videoTrackId={artistVideos[0]?.id}
         />
 
         <DetailActionBar columns={5}>

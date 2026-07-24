@@ -1,7 +1,7 @@
-export const INSTANCE_STORAGE_KEY = "nobbb-music-instances-v15";
-export const API_PRIORITY_STORAGE_KEY = "nobbb-instance-priority-api-v5";
-export const STREAMING_PRIORITY_STORAGE_KEY = "nobbb-instance-priority-streaming-v5";
-export const QOBUZ_PRIORITY_STORAGE_KEY = "nobbb-instance-priority-qobuz-v1";
+export const INSTANCE_STORAGE_KEY = "nobbb-music-instances-v16";
+export const API_PRIORITY_STORAGE_KEY = "nobbb-instance-priority-api-v6";
+export const STREAMING_PRIORITY_STORAGE_KEY = "nobbb-instance-priority-streaming-v6";
+export const QOBUZ_PRIORITY_STORAGE_KEY = "nobbb-instance-priority-qobuz-v2";
 export const INSTANCE_CACHE_TTL_MS = 15 * 60 * 1000;
 export const TIDAL_V2_TOKEN = "txNoH4kkV41MfH25";
 export const LATENCY_SAMPLE_SIZE = 120;

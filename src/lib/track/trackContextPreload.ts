@@ -37,7 +37,7 @@ const LOCAL_STORAGE_ALBUM_CACHE_KEY = "knobb:album_cache:v2";
 const MAX_LOCAL_STORAGE_ALBUMS = 20;
 
 function loadAlbumCache() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || !window.localStorage || typeof window.localStorage.getItem !== "function") return;
   try {
     const raw = window.localStorage.getItem(LOCAL_STORAGE_ALBUM_CACHE_KEY);
     if (raw) {
@@ -57,7 +57,7 @@ function loadAlbumCache() {
 }
 
 function persistAlbumCache() {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || !window.localStorage || typeof window.localStorage.setItem !== "function") return;
   try {
     const entries = Array.from(preloadedAlbumSnapshotsByPath.entries()).slice(-MAX_LOCAL_STORAGE_ALBUMS);
     window.localStorage.setItem(LOCAL_STORAGE_ALBUM_CACHE_KEY, JSON.stringify(entries));

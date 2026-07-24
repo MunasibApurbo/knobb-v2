@@ -53,7 +53,19 @@ import {
   qobuzTrackToAppTrack,
   getQobuzAlbumWithTracks,
   getQobuzTrackInfo,
+  searchQobuzTracks,
+  searchQobuzArtists,
+  searchQobuzAlbums,
+  searchQobuzPlaylists,
+  getQobuzArtistAlbums,
+  getQobuzArtistPopularTracks,
+  getQobuzRelatedArtists,
+  getQobuzSimilarAlbums,
+  getQobuzTrackRecommendations,
+  getQobuzArtistCatalog,
+  getQobuzPlaybackSourceWithQuality,
 } from "@/lib/api/qobuzCatalogApi";
+
 
 export { API_INSTANCE_POOL, STREAMING_INSTANCE_POOL };
 export type { EndpointLatencySnapshot };
@@ -286,27 +298,85 @@ export function getCachedArtistImageUrl(
 }
 
 export async function searchTracks(query: string, limit = 25): Promise<TidalTrack[]> {
-  const result = await musicCore.searchTracks(query, limit);
-  return result.items
-    .map((track) => mapTrack(track))
-    .filter((track): track is TidalTrack => Boolean(track))
-    .slice(0, limit);
+  try {
+    return await searchQobuzTracks(query, limit);
+  } catch {
+    return [];
+  }
 }
 
 export async function searchVideos(query: string, limit = 25): Promise<TidalTrack[]> {
-  const result = await musicCore.searchVideos(query, limit);
-  return result.items
-    .map((track) => mapTrack(track))
-    .filter((track): track is TidalTrack => Boolean(track))
-    .slice(0, limit);
+  try {
+    const results = await musicCore.searchVideos(query, limit);
+    return results.items.map((track) => mapTrack(track)).filter(Boolean) as TidalTrack[];
+  } catch {
+    return [];
+  }
 }
 
+export async function getArtistVideos(artistName: string, limit = 20): Promise<TidalTrack[]> {
+  try {
+    let rawVideos: SourceTrack[] = [];
+
+    // 1. Try to search for the artist on TIDAL to get their official artist ID
+    const artistSearch = await musicCore.searchArtists(artistName, 1).catch(() => null);
+    const tidalArtistId = artistSearch?.items?.[0]?.id;
+
+    if (tidalArtistId) {
+      // 2. Fetch the artist details from TIDAL which includes their official videos
+      const artistPage = await musicCore.getArtist(tidalArtistId).catch(() => null);
+      if (artistPage?.videos && artistPage.videos.length > 0) {
+        rawVideos = artistPage.videos;
+      }
+    }
+
+    // 3. Fallback to searching videos by name if no videos found via artist page
+    if (rawVideos.length === 0) {
+      const searchResult = await musicCore.searchVideos(artistName, 40).catch(() => null);
+      if (searchResult?.items) {
+        rawVideos = searchResult.items;
+      }
+    }
+
+    // 4. Map the video tracks to TIDAL's format
+    const mappedVideos = rawVideos
+      .map((item) => mapTrack(item))
+      .filter(Boolean) as TidalTrack[];
+
+    // 5. Filter out low-quality/live/lyric/teaser videos
+    const filteredVideos = mappedVideos.filter((v) => {
+      const title = (v.title || "").toLowerCase();
+      const isLowQuality = /live|lyric|teaser|trailer|behind\s+the\s+scenes|making\s+of|audio/i.test(title);
+      return !isLowQuality;
+    });
+
+    // 6. Sort the videos: primary artist matches query name first, then releaseDate descending
+    const sortedVideos = [...filteredVideos].sort((a, b) => {
+      const isPrimaryA = a.artist?.name?.toLowerCase() === artistName.toLowerCase();
+      const isPrimaryB = b.artist?.name?.toLowerCase() === artistName.toLowerCase();
+
+      if (isPrimaryA && !isPrimaryB) return -1;
+      if (!isPrimaryA && isPrimaryB) return 1;
+
+      const dateA = a.releaseDate ? new Date(a.releaseDate).getTime() : 0;
+      const dateB = b.releaseDate ? new Date(b.releaseDate).getTime() : 0;
+      return dateB - dateA;
+    });
+
+    return sortedVideos.slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+
+
 export async function searchArtists(query: string, limit = 20): Promise<TidalArtist[]> {
-  const result = await musicCore.searchArtists(query, limit);
-  return result.items
-    .map((artist) => mapArtist(artist))
-    .filter((artist): artist is TidalArtist => Boolean(artist))
-    .slice(0, limit);
+  try {
+    return await searchQobuzArtists(query, limit);
+  } catch {
+    return [];
+  }
 }
 
 export async function getArtistById(artistId: number): Promise<TidalArtist | null> {
@@ -314,62 +384,33 @@ export async function getArtistById(artistId: number): Promise<TidalArtist | nul
     const qobuzArtist = await getQobuzArtistById(artistId);
     if (qobuzArtist) return qobuzArtist;
   } catch {
-    // Continue fallback
+    // Continue
   }
-
-  try {
-    const artist = await musicCore.getArtistMetadata(artistId);
-    return mapArtist(artist);
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 export async function searchAlbums(query: string, limit = 20): Promise<TidalAlbum[]> {
-  const result = await musicCore.searchAlbums(query, limit);
-  const directItems = result.items
-    .map((album) => mapAlbum(album))
-    .filter((album): album is TidalAlbum => Boolean(album));
-
-  if (directItems.length > 0) {
-    return directItems.slice(0, limit);
+  try {
+    return await searchQobuzAlbums(query, limit);
+  } catch {
+    return [];
   }
-
-  const trackResult = await musicCore.searchTracks(query, Math.max(limit, 30));
-  const albumMap = new Map<number, TidalAlbum>();
-
-  for (const track of trackResult.items) {
-    const mapped = mapTrack(track);
-    if (!mapped?.album?.id || albumMap.has(mapped.album.id)) continue;
-
-    albumMap.set(mapped.album.id, {
-      id: mapped.album.id,
-      title: mapped.album.title,
-      cover: mapped.album.cover,
-      vibrantColor: mapped.album.vibrantColor,
-      releaseDate: mapped.album.releaseDate,
-      artist: mapped.artist.id ? { id: mapped.artist.id, name: mapped.artist.name } : undefined,
-      artists: mapped.artists?.map((artist) => ({ id: artist.id, name: artist.name })),
-    });
-  }
-
-  return Array.from(albumMap.values()).slice(0, limit);
 }
 
 export async function searchPlaylists(query: string, limit = 20): Promise<TidalPlaylist[]> {
-  const result = await musicCore.searchPlaylists(query, limit);
-  return result.items
-    .map((playlist) => mapPlaylist(playlist))
-    .filter((playlist): playlist is TidalPlaylist => Boolean(playlist))
-    .slice(0, limit);
+  try {
+    return await searchQobuzPlaylists(query, limit);
+  } catch {
+    return [];
+  }
 }
 
 export async function getArtistPopularTracks(artistId: number, limit = 20): Promise<TidalTrack[]> {
-  const tracks = await musicCore.getArtistTopTracks(artistId, limit);
-  return tracks
-    .map((track) => mapTrack(track))
-    .filter((track): track is TidalTrack => Boolean(track))
-    .slice(0, limit);
+  try {
+    return await getQobuzArtistPopularTracks(artistId, limit);
+  } catch {
+    return [];
+  }
 }
 
 export async function getArtistTopTracks(artistId: number, limit = 20): Promise<TidalTrack[]> {
@@ -378,12 +419,8 @@ export async function getArtistTopTracks(artistId: number, limit = 20): Promise<
 
 export async function getArtistAlbums(artistId: number): Promise<TidalAlbum[]> {
   try {
-    const artist = await musicCore.getArtist(artistId);
-    const releases = [...(artist.albums || []), ...(artist.eps || [])]
-      .map((album) => mapAlbum(album))
-      .filter((album): album is TidalAlbum => Boolean(album));
-
-    return dedupeAlbums(releases).sort(
+    const releases = await getQobuzArtistAlbums(artistId);
+    return releases.sort(
       (a, b) => new Date(b.releaseDate || 0).getTime() - new Date(a.releaseDate || 0).getTime(),
     );
   } catch {
@@ -394,7 +431,7 @@ export async function getArtistAlbums(artistId: number): Promise<TidalAlbum[]> {
 export async function getArtistAlbumsWithType(
   artistId: number,
   filter: "ALBUMS" | "SINGLES" | "EPS",
-): Promise<TidalAlbum[]> {
+ ): Promise<TidalAlbum[]> {
   const albums = await getArtistAlbums(artistId);
 
   if (filter === "ALBUMS") {
@@ -420,12 +457,8 @@ export async function getArtistAlbumsWithType(
 
 export async function getArtistBio(artistId: number): Promise<string> {
   try {
-    const [bio, artist] = await Promise.all([
-      musicCore.getArtistBiography(artistId).catch(() => null),
-      musicCore.getArtistMetadata(artistId).catch(() => null),
-    ]);
-
-    return bio?.text || artist?.bio || artist?.description || artist?.about || "";
+    const catalog = await getQobuzArtistCatalog(artistId).catch(() => null);
+    return catalog?.bio || "";
   } catch {
     return "";
   }
@@ -493,25 +526,34 @@ export async function resolveArtistImageUrl(
       }
     }
 
-    const artist = hasArtistId ? await getArtistById(artistId).catch(() => null) : null;
-    if (artist?.picture) {
-      return getTidalImageUrl(artist.picture, "750x750");
-    }
-
     if (normalizedArtistName) {
-      const searchResults = await searchArtists(artistName || normalizedArtistName, 8).catch(() => [] as TidalArtist[]);
+      const searchResults = await searchQobuzArtists(artistName || normalizedArtistName, 8).catch(() => [] as TidalArtist[]);
       const matchingArtist =
-        searchResults.find((result) => result.id === artistId && isUsableArtistImageUrl(result.picture)) ||
+        searchResults.find((result) => result.id === artistId) ||
         searchResults.find(
           (result) =>
-            result.name.trim().toLowerCase() === normalizedArtistName &&
-            isUsableArtistImageUrl(result.picture),
+            result.name.trim().toLowerCase() === normalizedArtistName,
         ) ||
-        searchResults.find((result) => isUsableArtistImageUrl(result.picture)) ||
+        searchResults.find(
+          (result) =>
+            result.name.trim().toLowerCase().includes(normalizedArtistName) ||
+            normalizedArtistName.includes(result.name.trim().toLowerCase())
+        ) ||
         null;
 
-      if (matchingArtist?.picture) {
-        return getTidalImageUrl(matchingArtist.picture, "750x750");
+      if (matchingArtist) {
+        if (isUsableArtistImageUrl(matchingArtist.picture)) {
+          return matchingArtist.picture;
+        }
+
+        try {
+          const fullQobuzArtist = await getQobuzArtistById(matchingArtist.id).catch(() => null);
+          if (fullQobuzArtist?.picture && isUsableArtistImageUrl(fullQobuzArtist.picture)) {
+            return fullQobuzArtist.picture;
+          }
+        } catch (e) {
+          console.error("Failed to fetch full Qobuz artist metadata for image resolution:", e);
+        }
       }
     }
 
@@ -569,10 +611,8 @@ export async function getArtistCredits(artistId: number): Promise<ArtistCredit[]
 
 export async function getAlbumTracks(albumId: number): Promise<TidalTrack[]> {
   try {
-    const result = await musicCore.getAlbum(albumId);
-    return result.tracks
-      .map((track) => mapTrack(track))
-      .filter((track): track is TidalTrack => Boolean(track));
+    const result = await getQobuzAlbumWithTracks(albumId);
+    return result.tracks || [];
   } catch {
     return [];
   }
@@ -582,18 +622,7 @@ export async function getAlbumWithTracks(albumId: number | string): Promise<Albu
   try {
     return await getQobuzAlbumWithTracks(albumId);
   } catch {
-    const numericId = typeof albumId === "number" ? albumId : Number(String(albumId).replace(/^qobuz-/, ""));
-    try {
-      const result = await musicCore.getAlbum(numericId);
-      return {
-        album: mapAlbum(result.album),
-        tracks: result.tracks
-          .map((track) => mapTrack(track))
-          .filter((track): track is TidalTrack => Boolean(track)),
-      };
-    } catch {
-      return { album: null, tracks: [] };
-    }
+    return { album: null, tracks: [] };
   }
 }
 
@@ -601,15 +630,7 @@ export async function getPlaylistWithTracks(playlistId: string): Promise<Playlis
   try {
     return await getQobuzPlaylistWithTracks(playlistId);
   } catch {
-    try {
-      const result = await musicCore.getPlaylist(playlistId);
-      return {
-        playlist: mapPlaylist(result.playlist),
-        tracks: parsePlaylistTracks(result.tracks),
-      };
-    } catch {
-      return { playlist: null, tracks: [] };
-    }
+    return { playlist: null, tracks: [] };
   }
 }
 
@@ -715,47 +736,19 @@ export async function getMix(mixId: string): Promise<MixResult> {
 }
 
 export async function getSimilarArtists(artistId: number, cursor?: string | number): Promise<TidalArtist[]> {
-  if (cursor !== undefined && cursor !== null) {
-    try {
-      const result = await musicCore.requestJson(
-        `/artist/similar/?id=${artistId}&cursor=${encodeURIComponent(String(cursor))}`,
-        { minVersion: "2.3" },
-      );
-      const items = result?.artists || result?.data?.artists || [];
-      return (Array.isArray(items) ? items : [])
-        .map((artist: SourceArtist) => mapArtist(artist))
-        .filter((artist): artist is TidalArtist => Boolean(artist));
-    } catch {
-      return [];
-    }
+  try {
+    return await getQobuzRelatedArtists(artistId);
+  } catch {
+    return [];
   }
-
-  const items = await musicCore.getSimilarArtists(artistId);
-  return items
-    .map((artist) => mapArtist(artist))
-    .filter((artist): artist is TidalArtist => Boolean(artist));
 }
 
 export async function getSimilarAlbums(albumId: number, cursor?: string | number): Promise<TidalAlbum[]> {
-  if (cursor !== undefined && cursor !== null) {
-    try {
-      const result = await musicCore.requestJson(
-        `/album/similar/?id=${albumId}&cursor=${encodeURIComponent(String(cursor))}`,
-        { minVersion: "2.3" },
-      );
-      const items = result?.albums || result?.data?.albums || result?.items || [];
-      return (Array.isArray(items) ? items : [])
-        .map((album: SourceAlbum) => mapAlbum(album))
-        .filter((album): album is TidalAlbum => Boolean(album));
-    } catch {
-      return [];
-    }
+  try {
+    return await getQobuzSimilarAlbums(albumId);
+  } catch {
+    return [];
   }
-
-  const items = await musicCore.getSimilarAlbums(albumId);
-  return items
-    .map((album) => mapAlbum(album))
-    .filter((album): album is TidalAlbum => Boolean(album));
 }
 
 export async function getTrackCovers(trackId: number): Promise<CoverAsset[]> {
@@ -784,15 +777,7 @@ export async function getHifiApiInfo() {
 
 export async function getTrackInfo(trackId: number): Promise<TidalTrack | null> {
   try {
-    const qobuzTrack = await getQobuzTrackInfo(trackId);
-    if (qobuzTrack) return qobuzTrack;
-  } catch {
-    // Continue fallback
-  }
-
-  try {
-    const track = await musicCore.getTrackMetadata(trackId);
-    return mapTrack(track);
+    return await getQobuzTrackInfo(trackId);
   } catch {
     return null;
   }
@@ -827,6 +812,7 @@ export async function getQobuzPlaybackSourceWithQuality(trackId: number | string
     return null;
   }
 
+  let lastError: unknown = null;
   for (const attempt of qualityAttempts(quality)) {
     const cacheKey = `qobuz-direct:${normalizedTrackId}:${attempt}`;
     const cached = playbackSourceCache.get(cacheKey);
@@ -838,63 +824,8 @@ export async function getQobuzPlaybackSourceWithQuality(trackId: number | string
       };
     }
 
-    const qobuzStream = await musicCore.getQobuzTrackStreamById(normalizedTrackId, attempt);
-    if (qobuzStream?.url) {
-      const qobuzQuality = normalizeResolvedAudioQuality(qobuzStream.quality || attempt);
-      const source: PlaybackSource = {
-        ...(qobuzStream.audioQualityLabel ? { audioQualityLabel: qobuzStream.audioQualityLabel } : {}),
-        ...(qobuzStream.availableAudioQualityLabels.length > 0
-          ? { availableAudioQualityLabels: qobuzStream.availableAudioQualityLabels }
-          : {}),
-        type: "direct",
-        url: qobuzStream.url,
-      };
-      playbackSourceCache.set(cacheKey, source);
-      return {
-        quality: qobuzQuality,
-        capability: qobuzQuality,
-        source,
-      };
-    }
-  }
-
-  return null;
-}
-
-export async function getPlaybackSourceWithQuality(trackId: number, quality = "HIGH"): Promise<PlaybackSourceResolution | null> {
-  let lastError: unknown = null;
-  for (const attempt of qualityAttempts(quality)) {
-    const cacheKey = `${trackId}:${attempt}:binimum-hifi-api`;
-    const cached = playbackSourceCache.get(cacheKey);
-    if (cached) {
-      return {
-        quality: normalizeResolvedAudioQuality(attempt),
-        capability: null,
-        source: cached,
-      };
-    }
-
     try {
-      const lookup = await musicCore.getTrack(trackId, attempt);
-      const capability = normalizeResolvedAudioQuality(deriveTrackQuality(lookup.track) || lookup.track?.audioQuality);
-      const source = lookup.originalTrackUrl
-        ? { url: lookup.originalTrackUrl, type: "direct" as const }
-        : decodePlaybackSource(lookup.info.manifest, lookup.info.manifestMimeType);
-
-      if (!source) continue;
-
-      playbackSourceCache.set(cacheKey, source);
-      return {
-        quality: normalizeResolvedAudioQuality(attempt),
-        capability,
-        source,
-      };
-    } catch (error) {
-      lastError = error;
-    }
-
-    try {
-      const qobuzStream = await musicCore.getQobuzTrackStream(trackId, attempt);
+      const qobuzStream = await musicCore.getQobuzTrackStreamById(normalizedTrackId, attempt);
       if (qobuzStream?.url) {
         const qobuzQuality = normalizeResolvedAudioQuality(qobuzStream.quality || attempt);
         const source: PlaybackSource = {
@@ -924,11 +855,16 @@ export async function getPlaybackSourceWithQuality(trackId: number, quality = "H
   return null;
 }
 
+export async function getPlaybackSourceWithQuality(trackId: number, quality = "HIGH"): Promise<PlaybackSourceResolution | null> {
+  return getQobuzPlaybackSourceWithQuality(trackId, quality);
+}
+
 export async function getRecommendations(trackId: number): Promise<TidalTrack[]> {
-  const tracks = await musicCore.getTrackRecommendations(trackId);
-  return tracks
-    .map((track) => mapTrack(track))
-    .filter((track): track is TidalTrack => Boolean(track));
+  try {
+    return await getQobuzTrackRecommendations(trackId);
+  } catch {
+    return [];
+  }
 }
 
 async function requestLyrics(trackId: number): Promise<LyricsResult> {

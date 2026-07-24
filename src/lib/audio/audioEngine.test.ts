@@ -1843,4 +1843,54 @@ describe("AudioEngine", () => {
       });
     }
   });
+
+  it("delegates currentTime, duration, paused, and isLoading to the crossfade audio element when crossfading", () => {
+    const engine = new AudioEngine();
+    const primary = (engine as unknown as { audio: FakeAudio }).audio;
+    primary.currentTime = 90;
+    primary.duration = 180;
+    primary.paused = false;
+    primary.readyState = 4;
+
+    const crossfadeAudio = new FakeAudio();
+    crossfadeAudio.currentTime = 5;
+    crossfadeAudio.duration = 240;
+    crossfadeAudio.paused = true;
+    crossfadeAudio.readyState = 1; // loading
+
+    const internals = engine as unknown as {
+      isCrossfading: boolean;
+      crossfadeAudio: FakeAudio | null;
+    };
+
+    internals.isCrossfading = true;
+    internals.crossfadeAudio = crossfadeAudio;
+
+    expect(engine.currentTime).toBe(5);
+    expect(engine.duration).toBe(240);
+    expect(engine.paused).toBe(true);
+    expect(engine.isLoading).toBe(true);
+  });
+
+  it("targets the crossfade audio element when seeking during a crossfade", () => {
+    const engine = new AudioEngine();
+    const primary = (engine as unknown as { audio: FakeAudio }).audio;
+    primary.currentTime = 90;
+
+    const crossfadeAudio = new FakeAudio();
+    crossfadeAudio.currentTime = 5;
+
+    const internals = engine as unknown as {
+      isCrossfading: boolean;
+      crossfadeAudio: FakeAudio | null;
+    };
+
+    internals.isCrossfading = true;
+    internals.crossfadeAudio = crossfadeAudio;
+
+    engine.seek(30);
+
+    expect(crossfadeAudio.currentTime).toBe(30);
+    expect(primary.currentTime).toBe(90);
+  });
 });

@@ -6,6 +6,7 @@ import {
   searchQobuzTracks,
 } from "@/lib/api/qobuzCatalogApi";
 import type { TidalArtist, TidalPlaylist } from "@/lib/api/musicApiTypes";
+import type { LibrarySource } from "@/lib/utils/librarySources";
 
 function normalizeQuery(value: string) {
   return value.trim();
@@ -229,6 +230,12 @@ function playlistImageUrl(playlist: TidalPlaylist) {
   return playlist.squareImage || playlist.image || "/placeholder.svg";
 }
 
+function getCatalogSource(item: { source?: string } | null | undefined): LibrarySource {
+  return item?.source === "tidal" || item?.source === "qobuz" || item?.source === "youtube-music"
+    ? item.source
+    : "qobuz";
+}
+
 export async function searchQobuzReference(query: string) {
   const trimmed = normalizeQuery(query);
   if (!trimmed) {
@@ -253,7 +260,7 @@ export async function searchQobuzReference(query: string) {
       id: artist.id,
       name: artist.name,
       imageUrl: artistImageUrl(artist),
-      source: "qobuz" as const,
+      source: getCatalogSource(artist),
     }))
     .sort((left, right) => scoreArtistResult(normalizedQuery, right) - scoreArtistResult(normalizedQuery, left))
     .slice(0, 16);
@@ -268,12 +275,12 @@ export async function searchQobuzReference(query: string) {
     artists: rankedArtists,
     albums: dedupe(albums, (album) => String(album.id))
       .map((album) => ({
-        id: album.id,
+        id: album.sourceId || album.id,
         title: album.title,
         artist: album.artist?.name || album.artists?.map((artist) => artist.name).join(", ") || "Unknown Artist",
         coverUrl: album.cover || "/placeholder.svg",
         releaseDate: album.releaseDate,
-        source: "qobuz" as const,
+        source: getCatalogSource(album),
       }))
       .sort((left, right) => scoreAlbumResult(normalizedQuery, right, artistIntent) - scoreAlbumResult(normalizedQuery, left, artistIntent))
       .slice(0, 15),
@@ -284,7 +291,7 @@ export async function searchQobuzReference(query: string) {
         description: playlist.description || "",
         trackCount: playlist.numberOfTracks || 0,
         coverUrl: playlistImageUrl(playlist),
-        source: "qobuz" as const,
+        source: getCatalogSource(playlist),
       }))
       .sort((left, right) => {
         const leftScore =

@@ -163,7 +163,7 @@ const getAlbumCoverUrl = (album: TidalAlbum): string =>
   album.cover ? getTidalImageUrl(album.cover, "750x750") : "/placeholder.svg";
 
 const mapHomeAlbum = (album: TidalAlbum): HomeAlbum => ({
-  id: album.id,
+  id: album.sourceId || album.id,
   title: album.title,
   artist: getPrimaryArtistName(album),
   artistId: album.artist?.id || album.artists?.[0]?.id,
@@ -510,7 +510,7 @@ export function useHomeFeeds({
         const uniqueNewReleases = dedupeById(allFavoriteAlbums)
           .filter((album): album is TidalAlbum => Boolean(album?.id && album?.title))
           .map((album) => ({
-            id: album.id,
+            id: album.sourceId || album.id,
             title: album.title,
             artist: getPrimaryArtistName(album),
             artistId: album.artist?.id || album.artists?.[0]?.id,
@@ -564,7 +564,7 @@ export function useHomeFeeds({
             .filter((album): album is TidalAlbum => Boolean(album?.id && album?.title))
             .filter((album) => !listenedAlbumIds.has(album.id))
             .map((album) => ({
-              id: album.id,
+              id: album.sourceId || album.id,
               title: album.title,
               artist: getPrimaryArtistName(album),
               artistId: album.artist?.id || album.artists?.[0]?.id,

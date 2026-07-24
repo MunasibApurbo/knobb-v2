@@ -298,6 +298,7 @@ export default function SearchPage() {
   const latestQueryRef = useRef(initialQuery.trim());
   const latestLibrarySourceRef = useRef(librarySource);
   const searchStateBySourceRef = useRef(searchStateBySource);
+  const lastFallbackQueryRef = useRef("");
   const trimmedQuery = query.trim();
   const deferredTrimmedQuery = useDeferredValue(trimmedQuery);
   const youtubeMusicSearchOnlyMode = renderSource === "youtube-music";
@@ -548,6 +549,35 @@ export default function SearchPage() {
   }, [librarySource, setRenderSourceWithTransition, trimmedQuery]);
 
   useEffect(() => {
+    if (!trimmedQuery) {
+      lastFallbackQueryRef.current = "";
+    }
+  }, [trimmedQuery]);
+
+  useEffect(() => {
+    if (!trimmedQuery) return;
+
+    const mainSource = librarySource;
+    const alternateSource = getAlternateLibrarySource(mainSource);
+    const mainState = searchStateBySource[mainSource];
+    const alternateState = searchStateBySource[alternateSource];
+
+    if (
+      mainSource === "qobuz" &&
+      renderSource === "qobuz" &&
+      mainState.query === trimmedQuery &&
+      mainState.status === "error" &&
+      lastFallbackQueryRef.current !== trimmedQuery
+    ) {
+      if (alternateState.query === trimmedQuery && alternateState.status === "ready") {
+        lastFallbackQueryRef.current = trimmedQuery;
+        toast.error("Qobuz search failed. Showing YT Music results.");
+        setRenderSourceWithTransition(alternateSource);
+      }
+    }
+  }, [searchStateBySource, librarySource, renderSource, trimmedQuery, setRenderSourceWithTransition]);
+
+  useEffect(() => {
     if (visibleTabs.some((tab) => tab.key === activeTab)) return;
     setActiveTabForSource(renderSource, DEFAULT_TAB_BY_SOURCE[renderSource]);
   }, [activeTab, renderSource, setActiveTabForSource, visibleTabs]);
@@ -746,7 +776,7 @@ export default function SearchPage() {
       albumId: album.id,
       title: album.title,
       artistName: album.artist,
-      source: "qobuz",
+      source,
     });
     navigate(path, {
       state: {
@@ -1082,6 +1112,21 @@ export default function SearchPage() {
               {youtubeMusicSearchOnlyMode ? (
                 "Type a song, artist, or music video name to search and play."
               ) : "Type a name to search."}
+            </div>
+          ) : (renderSourceState.status === "error" && renderSource === "qobuz") ? (
+            <div className="py-20 px-6 text-center text-muted-foreground max-w-md mx-auto">
+              <AlertTriangle className="w-12 h-12 text-yellow-500/80 mx-auto mb-4" />
+              <h3 className="text-base font-semibold text-white mb-2">Search Service Unavailable</h3>
+              <p className="text-sm text-white/54 mb-6">
+                The Qobuz catalog search service is currently experiencing issues ({renderSourceState.error || "Unknown error"}).
+              </p>
+              <button
+                type="button"
+                onClick={() => handleLibrarySourceChange("youtube-music")}
+                className="rounded-[var(--control-radius)] bg-[hsl(var(--player-waveform))] text-black px-4 py-2 text-xs font-semibold uppercase tracking-wider hover:opacity-90 transition-opacity"
+              >
+                Switch to YT Music
+              </button>
             </div>
           ) : !hasAnyResults ? (
             <div className="py-20 px-6 text-center text-muted-foreground">

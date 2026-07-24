@@ -450,6 +450,10 @@ export class AudioEngine {
   }
 
   private getActiveProgressTime() {
+    if (this.isCrossfading && this.crossfadeAudio) {
+      return this.crossfadeAudio.currentTime;
+    }
+
     if (!this.companionAudio) {
       return this.audio.currentTime;
     }
@@ -465,6 +469,15 @@ export class AudioEngine {
     const fallbackDuration = Number.isFinite(this.durationHint) && this.durationHint > 0
       ? this.durationHint
       : 0;
+
+    if (this.isCrossfading && this.crossfadeAudio) {
+      const crossfadeFallbackDuration = Number.isFinite(this.crossfadeDurationHint) && this.crossfadeDurationHint > 0
+        ? this.crossfadeDurationHint
+        : fallbackDuration;
+      return Number.isFinite(this.crossfadeAudio.duration) && this.crossfadeAudio.duration > 0
+        ? this.crossfadeAudio.duration
+        : crossfadeFallbackDuration;
+    }
 
     if (!this.companionAudio) {
       return Number.isFinite(this.audio.duration) && this.audio.duration > 0
@@ -1970,6 +1983,19 @@ export class AudioEngine {
       return;
     }
 
+    if (this.isCrossfading && this.crossfadeAudio) {
+      if (this.crossfadeDashPlayer) {
+        try {
+          this.crossfadeDashPlayer.seek(time);
+          return;
+        } catch {
+          // Fall back to direct seek below.
+        }
+      }
+      this.crossfadeAudio.currentTime = time;
+      return;
+    }
+
     if (this.dashSourceUrl && this.dashPlayer) {
       try {
         this.dashPlayer.seek(time);
@@ -2064,6 +2090,10 @@ export class AudioEngine {
   }
 
   get paused() {
+    if (this.isCrossfading && this.crossfadeAudio) {
+      return this.crossfadeAudio.paused;
+    }
+
     if (this.companionAudio) {
       return this.audio.paused && this.companionAudio.paused;
     }
@@ -2072,6 +2102,9 @@ export class AudioEngine {
   }
 
   get isLoading() {
+    if (this.isCrossfading && this.crossfadeAudio) {
+      return this.crossfadeAudio.readyState < 3;
+    }
     return this.audio.readyState < 3 || Boolean(this.companionAudio && this.companionAudio.readyState < 3);
   }
 

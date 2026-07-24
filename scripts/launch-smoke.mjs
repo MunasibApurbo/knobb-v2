@@ -96,6 +96,8 @@ async function requestUrl(url, timeoutMs) {
     String(maxTimeSeconds),
     "-H",
     "Accept: text/html,application/json;q=0.9,*/*;q=0.8",
+    "-H",
+    "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "-o",
     "-",
     "-w",
@@ -171,6 +173,7 @@ async function verifyOAuthAuthorize(supabaseUrl, baseUrl, provider, expectedHost
       method: "GET",
       headers: {
         Accept: "text/html,application/json;q=0.9,*/*;q=0.8",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
       },
       redirect: "manual",
       signal: controller.signal,
@@ -214,6 +217,7 @@ async function verifyOAuthProviderPage(supabaseUrl, baseUrl, provider, expectedH
       method: "GET",
       headers: {
         Accept: "text/html,application/json;q=0.9,*/*;q=0.8",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
       },
       redirect: "follow",
       signal: controller.signal,

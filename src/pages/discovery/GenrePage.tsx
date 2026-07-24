@@ -86,7 +86,7 @@ export default function GenrePage() {
       setAlbums(
         albumResults
           .map((album) => ({
-            id: album.id,
+            id: album.sourceId || album.id,
             title: album.title,
             artist: album.artist?.name || album.artists?.[0]?.name || "Various Artists",
             artistId: album.artist?.id || album.artists?.[0]?.id,

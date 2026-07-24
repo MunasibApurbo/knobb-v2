@@ -39,7 +39,7 @@ describe("audioQuality", () => {
     expect(formatAudioQualityTag("HIGH")).toBe("High-quality compressed audio");
     expect(formatAudioQualityTag("LOSSLESS")).toBe("CD-quality lossless audio");
     expect(formatAudioQualityTag("MAX")).toBe("Highest quality the source can provide");
-    expect(formatAudioQualityTag("HIGH", "tidal")).toBe("High Quality • AAC");
+    expect(formatAudioQualityTag("HIGH", "tidal")).toBe("High");
   });
 
   it("maps resolved stream labels into the app quality tiers", () => {
@@ -95,11 +95,11 @@ describe("audioQuality", () => {
 
   it("uses source-aware quality wording for TIDAL playback", () => {
     expect(getAudioQualityOptionsForSource("tidal")).toEqual([
-      { value: "AUTO", label: "Auto", tag: "Adaptive quality" },
-      { value: "LOW", label: "96 kbps", tag: "Data Saver • AAC" },
-      { value: "HIGH", label: "320 kbps", tag: "High Quality • AAC" },
-      { value: "LOSSLESS", label: "Lossless", tag: "CD Quality • 16-bit FLAC" },
-      { value: "MAX", label: "Max", tag: "Studio Quality • 24-bit FLAC" },
+      { value: "AUTO", label: "Auto (Adaptive)", tag: "Adaptive quality" },
+      { value: "MAX", label: "Hi-Res Lossless (24-bit)", tag: "Hi-res FLAC" },
+      { value: "LOSSLESS", label: "Lossless (16-bit)", tag: "CD-quality FLAC" },
+      { value: "HIGH", label: "AAC 320kbps", tag: "High" },
+      { value: "LOW", label: "AAC 96kbps", tag: "Low" },
     ]);
   });
 
@@ -119,10 +119,10 @@ describe("audioQuality", () => {
 
   it("limits track options to the actual track capability", () => {
     expect(getAudioQualityOptionsForTrack("tidal", "LOSSLESS")).toEqual([
-      { value: "AUTO", label: "Auto", tag: "Adaptive quality" },
-      { value: "LOW", label: "96 kbps", tag: "Data Saver • AAC" },
-      { value: "HIGH", label: "320 kbps", tag: "High Quality • AAC" },
-      { value: "LOSSLESS", label: "Lossless", tag: "CD Quality • 16-bit FLAC" },
+      { value: "AUTO", label: "Auto (Adaptive)", tag: "Adaptive quality" },
+      { value: "LOSSLESS", label: "Lossless (16-bit)", tag: "CD-quality FLAC" },
+      { value: "HIGH", label: "AAC 320kbps", tag: "High" },
+      { value: "LOW", label: "AAC 96kbps", tag: "Low" },
     ]);
   });
 
